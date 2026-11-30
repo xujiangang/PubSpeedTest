@@ -259,31 +259,36 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
-                      value: BstProtocol.directionDownStream,
-                      groupValue: _direction,
-                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
+              RadioGroup<int>(
+                groupValue: _direction,
+                onChanged: (v) {
+                  if (_testRunning || v == null) return;
+                  setState(() => _direction = v);
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: RadioListTile<int>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
+                        value: BstProtocol.directionDownStream,
+                        enabled: !_testRunning,
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
-                      value: BstProtocol.directionUpStream,
-                      groupValue: _direction,
-                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
+                    Expanded(
+                      child: RadioListTile<int>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
+                        value: BstProtocol.directionUpStream,
+                        enabled: !_testRunning,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               Row(
                 children: [

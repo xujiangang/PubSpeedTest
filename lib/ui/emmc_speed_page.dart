@@ -135,6 +135,8 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
 
   @override
   Widget build(BuildContext context) {
+    final canSwitchTransport = !(_connected || _running || _scanning || _connecting);
+
     return KeyboardSafePage(
       header: StatusHeader(
         title: 'eMMC 蓝牙遥控测速',
@@ -173,44 +175,41 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
         SectionCard(
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: RadioListTile<bool>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: const Text('BLE (GATT)', style: TextStyle(fontSize: 13)),
-                      value: true,
-                      groupValue: _useBle,
-                      onChanged: (_connected || _running || _scanning || _connecting)
-                          ? null
-                          : (v) async {
-                              setState(() => _useBle = v!);
-                              await _controller.setTransportMode(v!);
-                            },
-                    ),
-                  ),
-                  Expanded(
-                    child: RadioListTile<bool>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: Text(
-                        Platform.isAndroid ? 'SPP (RFCOMM)' : 'SPP (iOS不支持)',
-                        style: const TextStyle(fontSize: 13),
+              RadioGroup<bool>(
+                groupValue: _useBle,
+                onChanged: (v) async {
+                  if (v == null || !canSwitchTransport) return;
+                  if (!v && !Platform.isAndroid) return;
+                  setState(() => _useBle = v);
+                  await _controller.setTransportMode(v);
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: RadioListTile<bool>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: const Text('BLE (GATT)', style: TextStyle(fontSize: 13)),
+                        value: true,
+                        enabled: canSwitchTransport,
                       ),
-                      value: false,
-                      groupValue: _useBle,
-                      onChanged: (!Platform.isAndroid || _connected || _running || _scanning || _connecting)
-                          ? null
-                          : (v) async {
-                              setState(() => _useBle = v!);
-                              await _controller.setTransportMode(v!);
-                            },
                     ),
-                  ),
-                ],
+                    Expanded(
+                      child: RadioListTile<bool>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: Text(
+                          Platform.isAndroid ? 'SPP (RFCOMM)' : 'SPP (iOS不支持)',
+                          style: const TextStyle(fontSize: 13),
+                        ),
+                        value: false,
+                        enabled: Platform.isAndroid && canSwitchTransport,
+                      ),
+                    ),
+                  ],
+                ),
               ),
               const Divider(height: 8),
               if (_connected)
@@ -317,31 +316,36 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
           padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
           child: Column(
             children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: const Text('写 eMMC (Write)', style: TextStyle(fontSize: 13)),
-                      value: BstProtocol.directionDownStream,
-                      groupValue: _direction,
-                      onChanged: _running ? null : (v) => setState(() => _direction = v!),
+              RadioGroup<int>(
+                groupValue: _direction,
+                onChanged: (v) {
+                  if (_running || v == null) return;
+                  setState(() => _direction = v);
+                },
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: RadioListTile<int>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: const Text('写 eMMC (Write)', style: TextStyle(fontSize: 13)),
+                        value: BstProtocol.directionDownStream,
+                        enabled: !_running,
+                      ),
                     ),
-                  ),
-                  Expanded(
-                    child: RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      title: const Text('读 eMMC (Read)', style: TextStyle(fontSize: 13)),
-                      value: BstProtocol.directionUpStream,
-                      groupValue: _direction,
-                      onChanged: _running ? null : (v) => setState(() => _direction = v!),
+                    Expanded(
+                      child: RadioListTile<int>(
+                        dense: true,
+                        contentPadding: EdgeInsets.zero,
+                        visualDensity: VisualDensity.compact,
+                        title: const Text('读 eMMC (Read)', style: TextStyle(fontSize: 13)),
+                        value: BstProtocol.directionUpStream,
+                        enabled: !_running,
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
               Row(
                 children: [
