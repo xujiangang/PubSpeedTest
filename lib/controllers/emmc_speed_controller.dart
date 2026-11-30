@@ -177,6 +177,7 @@ class EmmcSpeedController {
       onLog('开始 eMMC BLE 扫描（${BstProtocol.deviceName}）...');
       try {
         await FlutterBluePlus.startScan(
+          withServices: [Guid(BstProtocol.serviceUuid)],
           timeout: const Duration(seconds: 15),
           androidScanMode: AndroidScanMode.lowLatency,
         );

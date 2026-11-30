@@ -118,6 +118,7 @@ class BleSpeedController {
     onLog('开始扫描（${BstProtocol.deviceName}）...');
     try {
       await FlutterBluePlus.startScan(
+        withServices: [Guid(BstProtocol.serviceUuid)],
         timeout: const Duration(seconds: 15),
         androidScanMode: AndroidScanMode.lowLatency,
       );
