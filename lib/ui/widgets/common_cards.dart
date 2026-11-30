@@ -220,6 +220,47 @@ class DeviceSelectList<T> extends StatelessWidget {
   }
 }
 
+/// 兼容 iOS 软键盘的页面骨架：
+/// 1. 始终保持 SingleChildScrollView 在外层，键盘弹出时 TextField 不会重建丢失焦点；
+/// 2. 支持手指滑动收起键盘（onDrag）；
+/// 3. 底部结果/日志卡片自动计算合理高度，键盘弹出时不溢出。
+class KeyboardSafePage extends StatelessWidget {
+  final Widget header;
+  final List<Widget> children;
+  final Widget bottomCard;
+
+  const KeyboardSafePage({
+    super.key,
+    required this.header,
+    required this.children,
+    required this.bottomCard,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final bottomHeight = (constraints.maxHeight - 410).clamp(210.0, 380.0);
+        return SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+          padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              header,
+              ...children,
+              SizedBox(
+                height: bottomHeight,
+                child: bottomCard,
+              ),
+            ],
+          ),
+        );
+      },
+    );
+  }
+}
+
 String formatStatsText({
   required dynamic stats,
   required int direction,

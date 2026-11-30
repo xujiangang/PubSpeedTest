@@ -131,252 +131,248 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StatusHeader(
-            title: '速度测试 - SPP (RFCOMM)',
-            statusText: _statusText,
-            statusColor: _statusColor,
-          ),
-          if (!_controller.isSupported)
-            const Padding(
-              padding: EdgeInsets.only(bottom: 8),
-              child: SectionCard(
-                child: Text(
-                  '提示：iOS 系统不支持未通过 Apple MFi 认证的经典蓝牙 SPP 通道。请使用 BLE GATT 测速，或在设备端改用 BLE L2CAP CoC。',
-                  style: TextStyle(color: StatusColors.disconnected, fontSize: 13),
-                ),
-              ),
+    return KeyboardSafePage(
+      header: StatusHeader(
+        title: '速度测试 - SPP (RFCOMM)',
+        statusText: _statusText,
+        statusColor: _statusColor,
+      ),
+      bottomCard: SectionCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            TabBar(
+              controller: _tabController,
+              tabs: const [Tab(text: '统计信息'), Tab(text: '日志')],
             ),
-          SectionCard(
-            child: _connectedUi
-                ? SizedBox(
-                    width: double.infinity,
-                    height: 42,
-                    child: ElevatedButton(
-                      onPressed: () => _controller.disconnect(),
-                      child: const Text('断开连接'),
-                    ),
-                  )
-                : Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: ElevatedButton(
-                                onPressed: (_controller.isSupported && !_scanning)
-                                    ? () async {
-                                        setState(() {
-                                          _selected = null;
-                                          _scanning = true;
-                                          _statusText = '扫描中（Classic / Dual）...';
-                                          _statusColor = StatusColors.connecting;
-                                        });
-                                        final ok = await _controller.startScan();
-                                        if (!ok && mounted) {
-                                          setState(() {
-                                            _scanning = false;
-                                            _statusText = '扫描启动失败';
-                                            _statusColor = StatusColors.disconnected;
-                                          });
-                                        }
-                                      }
-                                    : null,
-                                child: Text(_scanning ? '扫描中...' : '扫描设备'),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: ElevatedButton(
-                                onPressed: (_controller.isSupported && _selected != null)
-                                    ? () => _controller.connect(_selected!)
-                                    : null,
-                                child: const Text('连接'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      DeviceSelectList<SppDeviceItem>(
-                        height: 112,
-                        items: _devices,
-                        selectedItem: _selected,
-                        isSame: (a, b) => a.address == b.address,
-                        titleBuilder: (d) => d.name,
-                        subtitleBuilder: (d) => d.address,
-                        trailingBuilder: _sppTag,
-                        trailingColorBuilder: (d) =>
-                            d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
-                        emptyText: _scanning ? '正在搜索 Classic / Dual 设备...' : '点击「扫描设备」搜索经典蓝牙',
-                        onSelect: (d) {
-                          setState(() => _selected = d);
-                          _appendLog('已选择设备：${d.displayName}');
-                        },
-                      ),
-                    ],
-                  ),
-          ),
-          const SizedBox(height: 8),
-          SectionCard(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
-                        value: BstProtocol.directionDownStream,
-                        groupValue: _direction,
-                        onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
-                      ),
-                    ),
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
-                        value: BstProtocol.directionUpStream,
-                        groupValue: _direction,
-                        onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Text('包大小(B)：', style: TextStyle(fontSize: 13)),
-                    Expanded(
-                      child: TextField(
-                        controller: _pktCtrl,
-                        enabled: !_testRunning,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text('时长(s)：', style: TextStyle(fontSize: 13)),
-                    SizedBox(
-                      width: 54,
-                      child: TextField(
-                        controller: _durCtrl,
-                        enabled: !_testRunning,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
-                      ),
-                    ),
-                  ],
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('开启每包 ACK 确认（测纯吞吐建议关闭）', style: TextStyle(fontSize: 12.5)),
-                  value: _ackEnable,
-                  onChanged: _testRunning ? null : (v) => setState(() => _ackEnable = v ?? false),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: _testRunning || !_controller.isConnected
-                              ? null
-                              : () async {
-                                  final pkt = int.tryParse(_pktCtrl.text);
-                                  final durSec = int.tryParse(_durCtrl.text);
-                                  if (pkt == null || pkt < 9) {
-                                    _toast('包大小必须 >= 9');
-                                    return;
-                                  }
-                                  if (pkt > BstProtocol.logicalPacketSizeMax) {
-                                    _toast('包大小超限');
-                                    return;
-                                  }
-                                  if (durSec == null || durSec <= 0) {
-                                    _toast('时长必须为正整数秒');
-                                    return;
-                                  }
-                                  setState(() => _testRunning = true);
-                                  final ok = await _controller.startTest(
-                                    direction: _direction,
-                                    packetSize: pkt,
-                                    durationMs: durSec * 1000,
-                                    ackEnable: _ackEnable,
-                                  );
-                                  if (!ok && mounted) setState(() => _testRunning = false);
-                                },
-                          child: const Text('开始测试'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: _testRunning ? () => _controller.stopTest() : null,
-                          child: const Text('停止测试'),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: SectionCard(
-              padding: EdgeInsets.zero,
-              child: Column(
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
                 children: [
-                  TabBar(
-                    controller: _tabController,
-                    tabs: const [Tab(text: '统计信息'), Tab(text: '日志')],
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_statsText, style: const TextStyle(fontSize: 13, height: 1.45)),
                   ),
-                  Expanded(
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(_statsText, style: const TextStyle(fontSize: 13, height: 1.45)),
-                        ),
-                        ListView.builder(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: _logs.length,
-                          itemBuilder: (_, i) => Text(
-                            _logs[i],
-                            style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-                          ),
-                        ),
-                      ],
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _logs.length,
+                    itemBuilder: (_, i) => Text(
+                      _logs[i],
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
                     ),
                   ),
                 ],
               ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
+      children: [
+        if (!_controller.isSupported)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 8),
+            child: SectionCard(
+              child: Text(
+                '提示：iOS 系统不支持未通过 Apple MFi 认证的经典蓝牙 SPP 通道。请使用 BLE GATT 测速，或在设备端改用 BLE L2CAP CoC。',
+                style: TextStyle(color: StatusColors.disconnected, fontSize: 13),
+              ),
+            ),
+          ),
+        SectionCard(
+          child: _connectedUi
+              ? SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton(
+                    onPressed: () => _controller.disconnect(),
+                    child: const Text('断开连接'),
+                  ),
+                )
+              : Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: ElevatedButton(
+                              onPressed: (_controller.isSupported && !_scanning)
+                                  ? () async {
+                                      setState(() {
+                                        _selected = null;
+                                        _scanning = true;
+                                        _statusText = '扫描中（Classic / Dual）...';
+                                        _statusColor = StatusColors.connecting;
+                                      });
+                                      final ok = await _controller.startScan();
+                                      if (!ok && mounted) {
+                                        setState(() {
+                                          _scanning = false;
+                                          _statusText = '扫描启动失败';
+                                          _statusColor = StatusColors.disconnected;
+                                        });
+                                      }
+                                    }
+                                  : null,
+                              child: Text(_scanning ? '扫描中...' : '扫描设备'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: ElevatedButton(
+                              onPressed: (_controller.isSupported && _selected != null)
+                                  ? () => _controller.connect(_selected!)
+                                  : null,
+                              child: const Text('连接'),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    DeviceSelectList<SppDeviceItem>(
+                      height: 112,
+                      items: _devices,
+                      selectedItem: _selected,
+                      isSame: (a, b) => a.address == b.address,
+                      titleBuilder: (d) => d.name,
+                      subtitleBuilder: (d) => d.address,
+                      trailingBuilder: _sppTag,
+                      trailingColorBuilder: (d) =>
+                          d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
+                      emptyText: _scanning ? '正在搜索 Classic / Dual 设备...' : '点击「扫描设备」搜索经典蓝牙',
+                      onSelect: (d) {
+                        setState(() => _selected = d);
+                        _appendLog('已选择设备：${d.displayName}');
+                      },
+                    ),
+                  ],
+                ),
+        ),
+        const SizedBox(height: 8),
+        SectionCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
+                      value: BstProtocol.directionDownStream,
+                      groupValue: _direction,
+                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
+                    ),
+                  ),
+                  Expanded(
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
+                      value: BstProtocol.directionUpStream,
+                      groupValue: _direction,
+                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  const Text('包大小(B)：', style: TextStyle(fontSize: 13)),
+                  Expanded(
+                    child: TextField(
+                      controller: _pktCtrl,
+                      enabled: !_testRunning,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('时长(s)：', style: TextStyle(fontSize: 13)),
+                  SizedBox(
+                    width: 54,
+                    child: TextField(
+                      controller: _durCtrl,
+                      enabled: !_testRunning,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                ],
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('开启每包 ACK 确认（测纯吞吐建议关闭）', style: TextStyle(fontSize: 12.5)),
+                value: _ackEnable,
+                onChanged: _testRunning ? null : (v) => setState(() => _ackEnable = v ?? false),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: _testRunning || !_controller.isConnected
+                            ? null
+                            : () async {
+                                final pkt = int.tryParse(_pktCtrl.text);
+                                final durSec = int.tryParse(_durCtrl.text);
+                                if (pkt == null || pkt < 9) {
+                                  _toast('包大小必须 >= 9');
+                                  return;
+                                }
+                                if (pkt > BstProtocol.logicalPacketSizeMax) {
+                                  _toast('包大小超限');
+                                  return;
+                                }
+                                if (durSec == null || durSec <= 0) {
+                                  _toast('时长必须为正整数秒');
+                                  return;
+                                }
+                                setState(() => _testRunning = true);
+                                final ok = await _controller.startTest(
+                                  direction: _direction,
+                                  packetSize: pkt,
+                                  durationMs: durSec * 1000,
+                                  ackEnable: _ackEnable,
+                                );
+                                if (!ok && mounted) setState(() => _testRunning = false);
+                              },
+                        child: const Text('开始测试'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: _testRunning ? () => _controller.stopTest() : null,
+                        child: const Text('停止测试'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }

@@ -160,326 +160,323 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StatusHeader(
-            title: '速度测试 - BLE (GATT)',
-            statusText: _statusText,
-            statusColor: _statusColor,
-          ),
-          SectionCard(
-            child: _connectedUi
-                ? SizedBox(
-                    width: double.infinity,
-                    height: 42,
-                    child: ElevatedButton(
-                      onPressed: () => _controller.disconnect(),
-                      child: const Text('断开连接'),
-                    ),
-                  )
-                : Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: ElevatedButton(
-                                onPressed: _scanning
-                                    ? null
-                                    : () {
-                                        setState(() {
-                                          _scanResults = [];
-                                          _selected = null;
-                                          _statusText = '扫描中（${BstProtocol.deviceName}）...';
-                                          _statusColor = StatusColors.connecting;
-                                        });
-                                        _controller.startScan();
-                                      },
-                                child: Text(_scanning ? '扫描中...' : '扫描设备'),
-                              ),
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: SizedBox(
-                              height: 42,
-                              child: ElevatedButton(
-                                onPressed: _selected == null
-                                    ? null
-                                    : () {
-                                        final reqMtu = int.tryParse(_mtuCtrl.text);
-                                        if (reqMtu == null || reqMtu < 23 || reqMtu > 517) {
-                                          _toast('请求 MTU 范围必须为 23 ~ 517');
-                                          return;
-                                        }
-                                        _controller.connect(
-                                          _selected!.device,
-                                          reqMtu: reqMtu,
-                                          priority: _priority,
-                                          use2mPhy: _use2mPhy,
-                                        );
-                                      },
-                                child: const Text('连接'),
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 8),
-                      DeviceSelectList<ScanResult>(
-                        height: 112,
-                        items: _scanResults,
-                        selectedItem: _selected,
-                        isSame: (a, b) => a.device.remoteId == b.device.remoteId,
-                        titleBuilder: _bleName,
-                        subtitleBuilder: (r) => r.device.remoteId.str,
-                        trailingBuilder: (r) => '${r.rssi} dBm',
-                        trailingColorBuilder: (r) => r.rssi >= -65
-                            ? StatusColors.ready
-                            : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
-                        emptyText: _scanning ? '正在搜索 "${BstProtocol.deviceName}"...' : '点击「扫描设备」搜索 BLE 设备',
-                        onSelect: (r) {
-                          setState(() => _selected = r);
-                          _appendLog('已选择设备：${_bleName(r)}（${r.device.remoteId.str}）');
-                        },
-                      ),
-                    ],
+    return KeyboardSafePage(
+      header: StatusHeader(
+        title: '速度测试 - BLE (GATT)',
+        statusText: _statusText,
+        statusColor: _statusColor,
+      ),
+      bottomCard: SectionCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          children: [
+            TabBar(
+              controller: _tabController,
+              tabs: const [Tab(text: '统计信息'), Tab(text: '日志')],
+            ),
+            Expanded(
+              child: TabBarView(
+                controller: _tabController,
+                children: [
+                  SingleChildScrollView(
+                    padding: const EdgeInsets.all(12),
+                    child: Text(_statsText, style: const TextStyle(fontSize: 13, height: 1.45)),
                   ),
-          ),
-          const SizedBox(height: 8),
-          SectionCard(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (Platform.isAndroid) ...[
-                  Row(
-                    children: [
-                      const Text('MTU：', style: TextStyle(fontSize: 13)),
-                      SizedBox(
-                        width: 60,
-                        child: TextField(
-                          controller: _mtuCtrl,
-                          enabled: !_connectedUi,
-                          keyboardType: TextInputType.number,
-                          textAlign: TextAlign.center,
-                          decoration: const InputDecoration(isDense: true),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      const Text('优先级：', style: TextStyle(fontSize: 13)),
-                      Expanded(
-                        child: DropdownButton<ConnectionPriority>(
-                          isExpanded: true,
-                          isDense: true,
-                          value: _priority,
-                          items: const [
-                            DropdownMenuItem(value: ConnectionPriority.high, child: Text('HIGH (~11-15ms)', style: TextStyle(fontSize: 13))),
-                            DropdownMenuItem(value: ConnectionPriority.balanced, child: Text('BALANCED (~30-50ms)', style: TextStyle(fontSize: 13))),
-                            DropdownMenuItem(value: ConnectionPriority.lowPower, child: Text('LOW_POWER (~100ms)', style: TextStyle(fontSize: 13))),
-                          ],
-                          onChanged: (v) {
-                            if (v == null) return;
-                            setState(() {
-                              _priority = v;
-                              if (_controller.isReady) _statusText = _readyStatusText();
-                            });
-                            if (_controller.isConnected) {
-                              _controller.updateConnectionPriority(v);
-                            }
-                          },
-                        ),
-                      ),
-                    ],
-                  ),
-                  CheckboxListTile(
-                    dense: true,
-                    contentPadding: EdgeInsets.zero,
-                    visualDensity: VisualDensity.compact,
-                    controlAffinity: ListTileControlAffinity.leading,
-                    title: const Text('启用 BLE 2M PHY（Android 8.0+，需设备支持）', style: TextStyle(fontSize: 13)),
-                    value: _use2mPhy,
-                    onChanged: (v) {
-                      if (v == null) return;
-                      setState(() {
-                        _use2mPhy = v;
-                        if (_controller.isReady) _statusText = _readyStatusText();
-                      });
-                      if (_controller.isConnected) {
-                        _controller.updatePreferredPhy(v);
-                      }
-                    },
-                  ),
-                ] else
-                  const Padding(
-                    padding: EdgeInsets.only(bottom: 4),
-                    child: Text(
-                      'iOS 端 MTU / 连接间隔 / 2M PHY 由系统与设备端自动协商',
-                      style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ListView.builder(
+                    padding: const EdgeInsets.all(12),
+                    itemCount: _logs.length,
+                    itemBuilder: (_, i) => Text(
+                      _logs[i],
+                      style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
                     ),
                   ),
-                Row(
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+      children: [
+        SectionCard(
+          child: _connectedUi
+              ? SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton(
+                    onPressed: () => _controller.disconnect(),
+                    child: const Text('断开连接'),
+                  ),
+                )
+              : Column(
                   children: [
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
-                        value: BstProtocol.directionDownStream,
-                        groupValue: _direction,
-                        onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
-                      ),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: ElevatedButton(
+                              onPressed: _scanning
+                                  ? null
+                                  : () {
+                                      setState(() {
+                                        _scanResults = [];
+                                        _selected = null;
+                                        _statusText = '扫描中（${BstProtocol.deviceName}）...';
+                                        _statusColor = StatusColors.connecting;
+                                      });
+                                      _controller.startScan();
+                                    },
+                              child: Text(_scanning ? '扫描中...' : '扫描设备'),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: SizedBox(
+                            height: 42,
+                            child: ElevatedButton(
+                              onPressed: _selected == null
+                                  ? null
+                                  : () {
+                                      final reqMtu = int.tryParse(_mtuCtrl.text);
+                                      if (reqMtu == null || reqMtu < 23 || reqMtu > 517) {
+                                        _toast('请求 MTU 范围必须为 23 ~ 517');
+                                        return;
+                                      }
+                                      _controller.connect(
+                                        _selected!.device,
+                                        reqMtu: reqMtu,
+                                        priority: _priority,
+                                        use2mPhy: _use2mPhy,
+                                      );
+                                    },
+                              child: const Text('连接'),
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
-                        value: BstProtocol.directionUpStream,
-                        groupValue: _direction,
-                        onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
-                      ),
+                    const SizedBox(height: 8),
+                    DeviceSelectList<ScanResult>(
+                      height: 112,
+                      items: _scanResults,
+                      selectedItem: _selected,
+                      isSame: (a, b) => a.device.remoteId == b.device.remoteId,
+                      titleBuilder: _bleName,
+                      subtitleBuilder: (r) => r.device.remoteId.str,
+                      trailingBuilder: (r) => '${r.rssi} dBm',
+                      trailingColorBuilder: (r) => r.rssi >= -65
+                          ? StatusColors.ready
+                          : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
+                      emptyText: _scanning ? '正在搜索 "${BstProtocol.deviceName}"...' : '点击「扫描设备」搜索 BLE 设备',
+                      onSelect: (r) {
+                        setState(() => _selected = r);
+                        _appendLog('已选择设备：${_bleName(r)}（${r.device.remoteId.str}）');
+                      },
                     ),
                   ],
                 ),
+        ),
+        const SizedBox(height: 8),
+        SectionCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              if (Platform.isAndroid) ...[
                 Row(
                   children: [
-                    const Text('包大小(B)：', style: TextStyle(fontSize: 13)),
-                    Expanded(
+                    const Text('MTU：', style: TextStyle(fontSize: 13)),
+                    SizedBox(
+                      width: 60,
                       child: TextField(
-                        controller: _pktCtrl,
-                        enabled: !_testRunning,
+                        controller: _mtuCtrl,
+                        enabled: !_connectedUi,
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
                         decoration: const InputDecoration(isDense: true),
+                        onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
                       ),
                     ),
                     const SizedBox(width: 10),
-                    const Text('时长(s)：', style: TextStyle(fontSize: 13)),
-                    SizedBox(
-                      width: 54,
-                      child: TextField(
-                        controller: _durCtrl,
-                        enabled: !_testRunning,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
+                    const Text('优先级：', style: TextStyle(fontSize: 13)),
+                    Expanded(
+                      child: DropdownButton<ConnectionPriority>(
+                        isExpanded: true,
+                        isDense: true,
+                        value: _priority,
+                        items: const [
+                          DropdownMenuItem(value: ConnectionPriority.high, child: Text('HIGH (~11-15ms)', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: ConnectionPriority.balanced, child: Text('BALANCED (~30-50ms)', style: TextStyle(fontSize: 13))),
+                          DropdownMenuItem(value: ConnectionPriority.lowPower, child: Text('LOW_POWER (~100ms)', style: TextStyle(fontSize: 13))),
+                        ],
+                        onChanged: (v) {
+                          if (v == null) return;
+                          setState(() {
+                            _priority = v;
+                            if (_controller.isReady) _statusText = _readyStatusText();
+                          });
+                          if (_controller.isConnected) {
+                            _controller.updateConnectionPriority(v);
+                          }
+                        },
                       ),
                     ),
                   ],
-                ),
-                const SizedBox(height: 4),
-                Wrap(
-                  spacing: 6,
-                  children: ['244', '495', '512'].map((preset) {
-                    return ActionChip(
-                      label: Text('${preset}B', style: const TextStyle(fontSize: 11)),
-                      visualDensity: VisualDensity.compact,
-                      onPressed: _testRunning ? null : () => setState(() => _pktCtrl.text = preset),
-                    );
-                  }).toList(),
                 ),
                 CheckboxListTile(
                   dense: true,
                   contentPadding: EdgeInsets.zero,
                   visualDensity: VisualDensity.compact,
                   controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('开启每包 ACK 确认（测纯吞吐建议关闭）', style: TextStyle(fontSize: 12.5)),
-                  value: _ackEnable,
-                  onChanged: _testRunning ? null : (v) => setState(() => _ackEnable = v ?? false),
+                  title: const Text('启用 BLE 2M PHY（Android 8.0+，需设备支持）', style: TextStyle(fontSize: 13)),
+                  value: _use2mPhy,
+                  onChanged: (v) {
+                    if (v == null) return;
+                    setState(() {
+                      _use2mPhy = v;
+                      if (_controller.isReady) _statusText = _readyStatusText();
+                    });
+                    if (_controller.isConnected) {
+                      _controller.updatePreferredPhy(v);
+                    }
+                  },
                 ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: _testRunning || !_controller.isReady
-                              ? null
-                              : () async {
-                                  final pkt = int.tryParse(_pktCtrl.text);
-                                  final durSec = int.tryParse(_durCtrl.text);
-                                  if (pkt == null || pkt < 9) {
-                                    _toast('包大小必须 >= 9（帧头 4 + 序号 4 + 数据 1）');
-                                    return;
-                                  }
-                                  if (pkt > BstProtocol.logicalPacketSizeMax) {
-                                    _toast('逻辑包大小最大支持 ${BstProtocol.logicalPacketSizeMax} 字节');
-                                    return;
-                                  }
-                                  if (durSec == null || durSec <= 0) {
-                                    _toast('时长必须为正整数秒');
-                                    return;
-                                  }
-                                  setState(() => _testRunning = true);
-                                  final ok = await _controller.startTest(
-                                    direction: _direction,
-                                    packetSize: pkt,
-                                    durationMs: durSec * 1000,
-                                    ackEnable: _ackEnable,
-                                  );
-                                  if (!ok && mounted) setState(() => _testRunning = false);
-                                },
-                          child: const Text('开始测试'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: _testRunning ? () => _controller.stopTest() : null,
-                          child: const Text('停止测试'),
-                        ),
-                      ),
-                    ),
-                  ],
+              ] else
+                const Padding(
+                  padding: EdgeInsets.only(bottom: 4),
+                  child: Text(
+                    'iOS 端 MTU / 连接间隔 / 2M PHY 由系统与设备端自动协商',
+                    style: TextStyle(fontSize: 12, color: Colors.black54),
+                  ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: SectionCard(
-              padding: EdgeInsets.zero,
-              child: Column(
+              Row(
                 children: [
-                  TabBar(
-                    controller: _tabController,
-                    tabs: const [Tab(text: '统计信息'), Tab(text: '日志')],
+                  Expanded(
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('下行(手机→设备)', style: TextStyle(fontSize: 12.5)),
+                      value: BstProtocol.directionDownStream,
+                      groupValue: _direction,
+                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
+                    ),
                   ),
                   Expanded(
-                    child: TabBarView(
-                      controller: _tabController,
-                      children: [
-                        SingleChildScrollView(
-                          padding: const EdgeInsets.all(12),
-                          child: Text(_statsText, style: const TextStyle(fontSize: 13, height: 1.45)),
-                        ),
-                        ListView.builder(
-                          padding: const EdgeInsets.all(12),
-                          itemCount: _logs.length,
-                          itemBuilder: (_, i) => Text(
-                            _logs[i],
-                            style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
-                          ),
-                        ),
-                      ],
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('上行(设备→手机)', style: TextStyle(fontSize: 12.5)),
+                      value: BstProtocol.directionUpStream,
+                      groupValue: _direction,
+                      onChanged: _testRunning ? null : (v) => setState(() => _direction = v!),
                     ),
                   ),
                 ],
               ),
-            ),
+              Row(
+                children: [
+                  const Text('包大小(B)：', style: TextStyle(fontSize: 13)),
+                  Expanded(
+                    child: TextField(
+                      controller: _pktCtrl,
+                      enabled: !_testRunning,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('时长(s)：', style: TextStyle(fontSize: 13)),
+                  SizedBox(
+                    width: 54,
+                    child: TextField(
+                      controller: _durCtrl,
+                      enabled: !_testRunning,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Wrap(
+                spacing: 6,
+                children: ['244', '495', '512'].map((preset) {
+                  return ActionChip(
+                    label: Text('${preset}B', style: const TextStyle(fontSize: 11)),
+                    visualDensity: VisualDensity.compact,
+                    onPressed: _testRunning ? null : () => setState(() => _pktCtrl.text = preset),
+                  );
+                }).toList(),
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('开启每包 ACK 确认（测纯吞吐建议关闭）', style: TextStyle(fontSize: 12.5)),
+                value: _ackEnable,
+                onChanged: _testRunning ? null : (v) => setState(() => _ackEnable = v ?? false),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: _testRunning || !_controller.isReady
+                            ? null
+                            : () async {
+                                final pkt = int.tryParse(_pktCtrl.text);
+                                final durSec = int.tryParse(_durCtrl.text);
+                                if (pkt == null || pkt < 9) {
+                                  _toast('包大小必须 >= 9（帧头 4 + 序号 4 + 数据 1）');
+                                  return;
+                                }
+                                if (pkt > BstProtocol.logicalPacketSizeMax) {
+                                  _toast('逻辑包大小最大支持 ${BstProtocol.logicalPacketSizeMax} 字节');
+                                  return;
+                                }
+                                if (durSec == null || durSec <= 0) {
+                                  _toast('时长必须为正整数秒');
+                                  return;
+                                }
+                                setState(() => _testRunning = true);
+                                final ok = await _controller.startTest(
+                                  direction: _direction,
+                                  packetSize: pkt,
+                                  durationMs: durSec * 1000,
+                                  ackEnable: _ackEnable,
+                                );
+                                if (!ok && mounted) setState(() => _testRunning = false);
+                              },
+                        child: const Text('开始测试'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: _testRunning ? () => _controller.stopTest() : null,
+                        child: const Text('停止测试'),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }

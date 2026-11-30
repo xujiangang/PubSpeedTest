@@ -132,322 +132,318 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          StatusHeader(
-            title: 'eMMC 蓝牙遥控测速',
-            statusText: _statusText,
-            statusColor: _statusColor,
-          ),
-          SectionCard(
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: RadioListTile<bool>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('BLE (GATT)', style: TextStyle(fontSize: 13)),
-                        value: true,
-                        groupValue: _useBle,
-                        onChanged: (_connected || _running || _scanning)
-                            ? null
-                            : (v) async {
-                                setState(() => _useBle = v!);
-                                await _controller.setTransportMode(v!);
-                              },
-                      ),
-                    ),
-                    Expanded(
-                      child: RadioListTile<bool>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('SPP (RFCOMM)', style: TextStyle(fontSize: 13)),
-                        value: false,
-                        groupValue: _useBle,
-                        onChanged: (_connected || _running || _scanning)
-                            ? null
-                            : (v) async {
-                                setState(() => _useBle = v!);
-                                await _controller.setTransportMode(v!);
-                              },
-                      ),
-                    ),
-                  ],
-                ),
-                const Divider(height: 8),
-                if (_connected)
-                  SizedBox(
-                    width: double.infinity,
-                    height: 42,
-                    child: ElevatedButton(
-                      onPressed: () => _controller.disconnect(),
-                      child: const Text('断开蓝牙连接'),
-                    ),
-                  )
-                else ...[
-                  Row(
-                    children: [
-                      Expanded(
-                        child: SizedBox(
-                          height: 42,
-                          child: ElevatedButton(
-                            onPressed: _scanning
-                                ? null
-                                : () async {
-                                    setState(() {
-                                      if (_useBle) {
-                                        _selBle = null;
-                                      } else {
-                                        _selSpp = null;
-                                      }
-                                      _statusText = '${_useBle ? "BLE" : "SPP"} 扫描中...';
-                                      _statusColor = StatusColors.connecting;
-                                    });
-                                    final ok = await _controller.startScan();
-                                    if (!ok && mounted) {
-                                      setState(() {
-                                        _statusText = '扫描启动失败';
-                                        _statusColor = StatusColors.disconnected;
-                                      });
-                                    }
-                                  },
-                            child: Text(_scanning ? '扫描中...' : '扫描设备'),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: SizedBox(
-                          height: 42,
-                          child: ElevatedButton(
-                            onPressed: (_useBle ? _selBle != null : _selSpp != null)
-                                ? () {
-                                    if (_useBle && _selBle != null) {
-                                      _controller.connectBle(_selBle!.device);
-                                    } else if (!_useBle && _selSpp != null) {
-                                      _controller.connectSpp(_selSpp!);
-                                    }
-                                  }
-                                : null,
-                            child: const Text('连接'),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 8),
-                  _useBle
-                      ? DeviceSelectList<ScanResult>(
-                          height: 104,
-                          items: _bleDevices,
-                          selectedItem: _selBle,
-                          isSame: (a, b) => a.device.remoteId == b.device.remoteId,
-                          titleBuilder: _bleName,
-                          subtitleBuilder: (r) => r.device.remoteId.str,
-                          trailingBuilder: (r) => '${r.rssi} dBm',
-                          trailingColorBuilder: (r) => r.rssi >= -65
-                              ? StatusColors.ready
-                              : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
-                          emptyText: _scanning ? '正在搜索 BLE 设备...' : '点击「扫描设备」搜索 BLE 设备',
-                          onSelect: (r) {
-                            setState(() => _selBle = r);
-                            _appendLog('已选择 BLE 设备：${_bleName(r)}');
-                          },
-                        )
-                      : DeviceSelectList<SppDeviceItem>(
-                          height: 104,
-                          items: _sppDevices,
-                          selectedItem: _selSpp,
-                          isSame: (a, b) => a.address == b.address,
-                          titleBuilder: (d) => d.name,
-                          subtitleBuilder: (d) => d.address,
-                          trailingBuilder: _sppTag,
-                          trailingColorBuilder: (d) =>
-                              d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
-                          emptyText: _scanning ? '正在搜索 SPP 设备...' : '点击「扫描设备」搜索 SPP 设备',
-                          onSelect: (d) {
-                            setState(() => _selSpp = d);
-                            _appendLog('已选择 SPP 设备：${d.displayName}');
-                          },
-                        ),
-                ],
-              ],
+    return KeyboardSafePage(
+      header: StatusHeader(
+        title: 'eMMC 蓝牙遥控测速',
+        statusText: _statusText,
+        statusColor: _statusColor,
+      ),
+      bottomCard: SectionCard(
+        padding: EdgeInsets.zero,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              width: double.infinity,
+              padding: const EdgeInsets.all(10),
+              decoration: const BoxDecoration(
+                color: Color(0xFFF8FAFC),
+                borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
+              ),
+              child: Text(_resultText, style: const TextStyle(fontSize: 12.5, height: 1.4)),
             ),
-          ),
-          const SizedBox(height: 8),
-          SectionCard(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
-            child: Column(
-              children: [
-                Row(
-                  children: [
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('写 eMMC (Write)', style: TextStyle(fontSize: 13)),
-                        value: BstProtocol.directionDownStream,
-                        groupValue: _direction,
-                        onChanged: _running ? null : (v) => setState(() => _direction = v!),
-                      ),
-                    ),
-                    Expanded(
-                      child: RadioListTile<int>(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact,
-                        title: const Text('读 eMMC (Read)', style: TextStyle(fontSize: 13)),
-                        value: BstProtocol.directionUpStream,
-                        groupValue: _direction,
-                        onChanged: _running ? null : (v) => setState(() => _direction = v!),
-                      ),
-                    ),
-                  ],
+            const Divider(height: 1),
+            Expanded(
+              child: ListView.builder(
+                padding: const EdgeInsets.all(10),
+                itemCount: _logs.length,
+                itemBuilder: (_, i) => Text(
+                  _logs[i],
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
                 ),
-                Row(
-                  children: [
-                    const Text('块大小(B)：', style: TextStyle(fontSize: 13)),
-                    Expanded(
-                      child: TextField(
-                        controller: _blockCtrl,
-                        enabled: !_running,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    const Text('时长(s)：', style: TextStyle(fontSize: 13)),
-                    SizedBox(
-                      width: 54,
-                      child: TextField(
-                        controller: _durCtrl,
-                        enabled: !_running,
-                        keyboardType: TextInputType.number,
-                        textAlign: TextAlign.center,
-                        decoration: const InputDecoration(isDense: true),
-                      ),
-                    ),
-                  ],
-                ),
-                Row(
-                  children: [
-                    const Text('数据模板：', style: TextStyle(fontSize: 13)),
-                    Expanded(
-                      child: DropdownButton<int>(
-                        isExpanded: true,
-                        isDense: true,
-                        value: _pattern,
-                        items: const [
-                          DropdownMenuItem(value: BstProtocol.patternAA, child: Text('0xAA (10101010)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.pattern55, child: Text('0x55 (01010101)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.patternF0, child: Text('0xF0 (11110000)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.pattern0F, child: Text('0x0F (00001111)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.patternFF, child: Text('0xFF (全1)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.pattern00, child: Text('0x00 (全0)', style: TextStyle(fontSize: 13))),
-                          DropdownMenuItem(value: BstProtocol.patternRandom, child: Text('随机 (Random)', style: TextStyle(fontSize: 13))),
-                        ],
-                        onChanged: _running ? null : (v) => setState(() => _pattern = v ?? BstProtocol.patternAA),
-                      ),
-                    ),
-                  ],
-                ),
-                CheckboxListTile(
-                  dense: true,
-                  contentPadding: EdgeInsets.zero,
-                  visualDensity: VisualDensity.compact,
-                  controlAffinity: ListTileControlAffinity.leading,
-                  title: const Text('严格模式（写每块 fsync / 读逐块校验模板）', style: TextStyle(fontSize: 12)),
-                  value: _strict,
-                  onChanged: _running ? null : (v) => setState(() => _strict = v ?? false),
-                ),
-                Row(
-                  children: [
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: (!_connected || _running)
-                              ? null
-                              : () {
-                                  final blockSize = int.tryParse(_blockCtrl.text);
-                                  final durSec = int.tryParse(_durCtrl.text);
-                                  if (blockSize == null || blockSize < 8 || blockSize > 65535) {
-                                    _toast('块大小必须在 8 ~ 65535 之间');
-                                    return;
-                                  }
-                                  if (durSec == null || durSec <= 0) {
-                                    _toast('时长必须为正整数秒');
-                                    return;
-                                  }
-                                  _controller.startTest(
-                                    direction: _direction,
-                                    blockSize: blockSize,
-                                    durationMs: durSec * 1000,
-                                    pattern: _pattern,
-                                    strict: _strict,
-                                  );
-                                },
-                          child: const Text('开始 eMMC 测试'),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: SizedBox(
-                        height: 40,
-                        child: ElevatedButton(
-                          onPressed: _running ? () => _controller.stopTest() : null,
-                          child: const Text('停止测试'),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ],
+              ),
             ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: SectionCard(
-              padding: EdgeInsets.zero,
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
+          ],
+        ),
+      ),
+      children: [
+        SectionCard(
+          child: Column(
+            children: [
+              Row(
                 children: [
-                  Container(
-                    width: double.infinity,
-                    padding: const EdgeInsets.all(10),
-                    decoration: const BoxDecoration(
-                      color: Color(0xFFF8FAFC),
-                      borderRadius: BorderRadius.vertical(top: Radius.circular(12)),
-                    ),
-                    child: Text(_resultText, style: const TextStyle(fontSize: 12.5, height: 1.4)),
-                  ),
-                  const Divider(height: 1),
                   Expanded(
-                    child: ListView.builder(
-                      padding: const EdgeInsets.all(10),
-                      itemCount: _logs.length,
-                      itemBuilder: (_, i) => Text(
-                        _logs[i],
-                        style: const TextStyle(fontFamily: 'monospace', fontSize: 11.5),
+                    child: RadioListTile<bool>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('BLE (GATT)', style: TextStyle(fontSize: 13)),
+                      value: true,
+                      groupValue: _useBle,
+                      onChanged: (_connected || _running || _scanning)
+                          ? null
+                          : (v) async {
+                              setState(() => _useBle = v!);
+                              await _controller.setTransportMode(v!);
+                            },
+                    ),
+                  ),
+                  Expanded(
+                    child: RadioListTile<bool>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('SPP (RFCOMM)', style: TextStyle(fontSize: 13)),
+                      value: false,
+                      groupValue: _useBle,
+                      onChanged: (_connected || _running || _scanning)
+                          ? null
+                          : (v) async {
+                              setState(() => _useBle = v!);
+                              await _controller.setTransportMode(v!);
+                            },
+                    ),
+                  ),
+                ],
+              ),
+              const Divider(height: 8),
+              if (_connected)
+                SizedBox(
+                  width: double.infinity,
+                  height: 42,
+                  child: ElevatedButton(
+                    onPressed: () => _controller.disconnect(),
+                    child: const Text('断开蓝牙连接'),
+                  ),
+                )
+              else ...[
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: ElevatedButton(
+                          onPressed: _scanning
+                              ? null
+                              : () async {
+                                  setState(() {
+                                    if (_useBle) {
+                                      _selBle = null;
+                                    } else {
+                                      _selSpp = null;
+                                    }
+                                    _statusText = '${_useBle ? "BLE" : "SPP"} 扫描中...';
+                                    _statusColor = StatusColors.connecting;
+                                  });
+                                  final ok = await _controller.startScan();
+                                  if (!ok && mounted) {
+                                    setState(() {
+                                      _statusText = '扫描启动失败';
+                                      _statusColor = StatusColors.disconnected;
+                                    });
+                                  }
+                                },
+                          child: Text(_scanning ? '扫描中...' : '扫描设备'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: SizedBox(
+                        height: 42,
+                        child: ElevatedButton(
+                          onPressed: (_useBle ? _selBle != null : _selSpp != null)
+                              ? () {
+                                  if (_useBle && _selBle != null) {
+                                    _controller.connectBle(_selBle!.device);
+                                  } else if (!_useBle && _selSpp != null) {
+                                    _controller.connectSpp(_selSpp!);
+                                  }
+                                }
+                              : null,
+                          child: const Text('连接'),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                _useBle
+                    ? DeviceSelectList<ScanResult>(
+                        height: 104,
+                        items: _bleDevices,
+                        selectedItem: _selBle,
+                        isSame: (a, b) => a.device.remoteId == b.device.remoteId,
+                        titleBuilder: _bleName,
+                        subtitleBuilder: (r) => r.device.remoteId.str,
+                        trailingBuilder: (r) => '${r.rssi} dBm',
+                        trailingColorBuilder: (r) => r.rssi >= -65
+                            ? StatusColors.ready
+                            : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
+                        emptyText: _scanning ? '正在搜索 BLE 设备...' : '点击「扫描设备」搜索 BLE 设备',
+                        onSelect: (r) {
+                          setState(() => _selBle = r);
+                          _appendLog('已选择 BLE 设备：${_bleName(r)}');
+                        },
+                      )
+                    : DeviceSelectList<SppDeviceItem>(
+                        height: 104,
+                        items: _sppDevices,
+                        selectedItem: _selSpp,
+                        isSame: (a, b) => a.address == b.address,
+                        titleBuilder: (d) => d.name,
+                        subtitleBuilder: (d) => d.address,
+                        trailingBuilder: _sppTag,
+                        trailingColorBuilder: (d) =>
+                            d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
+                        emptyText: _scanning ? '正在搜索 SPP 设备...' : '点击「扫描设备」搜索 SPP 设备',
+                        onSelect: (d) {
+                          setState(() => _selSpp = d);
+                          _appendLog('已选择 SPP 设备：${d.displayName}');
+                        },
+                      ),
+              ],
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        SectionCard(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          child: Column(
+            children: [
+              Row(
+                children: [
+                  Expanded(
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('写 eMMC (Write)', style: TextStyle(fontSize: 13)),
+                      value: BstProtocol.directionDownStream,
+                      groupValue: _direction,
+                      onChanged: _running ? null : (v) => setState(() => _direction = v!),
+                    ),
+                  ),
+                  Expanded(
+                    child: RadioListTile<int>(
+                      dense: true,
+                      contentPadding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      title: const Text('读 eMMC (Read)', style: TextStyle(fontSize: 13)),
+                      value: BstProtocol.directionUpStream,
+                      groupValue: _direction,
+                      onChanged: _running ? null : (v) => setState(() => _direction = v!),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  const Text('块大小(B)：', style: TextStyle(fontSize: 13)),
+                  Expanded(
+                    child: TextField(
+                      controller: _blockCtrl,
+                      enabled: !_running,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  const Text('时长(s)：', style: TextStyle(fontSize: 13)),
+                  SizedBox(
+                    width: 54,
+                    child: TextField(
+                      controller: _durCtrl,
+                      enabled: !_running,
+                      keyboardType: TextInputType.number,
+                      textAlign: TextAlign.center,
+                      decoration: const InputDecoration(isDense: true),
+                      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
+                    ),
+                  ),
+                ],
+              ),
+              Row(
+                children: [
+                  const Text('数据模板：', style: TextStyle(fontSize: 13)),
+                  Expanded(
+                    child: DropdownButton<int>(
+                      isExpanded: true,
+                      isDense: true,
+                      value: _pattern,
+                      items: const [
+                        DropdownMenuItem(value: BstProtocol.patternAA, child: Text('0xAA (10101010)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.pattern55, child: Text('0x55 (01010101)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.patternF0, child: Text('0xF0 (11110000)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.pattern0F, child: Text('0x0F (00001111)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.patternFF, child: Text('0xFF (全1)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.pattern00, child: Text('0x00 (全0)', style: TextStyle(fontSize: 13))),
+                        DropdownMenuItem(value: BstProtocol.patternRandom, child: Text('随机 (Random)', style: TextStyle(fontSize: 13))),
+                      ],
+                      onChanged: _running ? null : (v) => setState(() => _pattern = v ?? BstProtocol.patternAA),
+                    ),
+                  ),
+                ],
+              ),
+              CheckboxListTile(
+                dense: true,
+                contentPadding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                controlAffinity: ListTileControlAffinity.leading,
+                title: const Text('严格模式（写每块 fsync / 读逐块校验模板）', style: TextStyle(fontSize: 12)),
+                value: _strict,
+                onChanged: _running ? null : (v) => setState(() => _strict = v ?? false),
+              ),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: (!_connected || _running)
+                            ? null
+                            : () {
+                                final blockSize = int.tryParse(_blockCtrl.text);
+                                final durSec = int.tryParse(_durCtrl.text);
+                                if (blockSize == null || blockSize < 8 || blockSize > 65535) {
+                                  _toast('块大小必须在 8 ~ 65535 之间');
+                                  return;
+                                }
+                                if (durSec == null || durSec <= 0) {
+                                  _toast('时长必须为正整数秒');
+                                  return;
+                                }
+                                _controller.startTest(
+                                  direction: _direction,
+                                  blockSize: blockSize,
+                                  durationMs: durSec * 1000,
+                                  pattern: _pattern,
+                                  strict: _strict,
+                                );
+                              },
+                        child: const Text('开始 eMMC 测试'),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: SizedBox(
+                      height: 40,
+                      child: ElevatedButton(
+                        onPressed: _running ? () => _controller.stopTest() : null,
+                        child: const Text('停止测试'),
                       ),
                     ),
                   ),
                 ],
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 8),
+      ],
     );
   }
 }
