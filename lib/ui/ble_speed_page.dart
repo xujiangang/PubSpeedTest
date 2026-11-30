@@ -142,6 +142,12 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
     });
   }
 
+  String _bleName(ScanResult r) {
+    final adv = r.advertisementData.advName;
+    if (adv.isNotEmpty) return adv;
+    return r.device.platformName.isNotEmpty ? r.device.platformName : '未知设备';
+  }
+
   @override
   void dispose() {
     _controller.dispose();
@@ -224,39 +230,22 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                         ],
                       ),
                       const SizedBox(height: 8),
-                      SizedBox(
-                        height: 100,
-                        width: double.infinity,
-                        child: Material(
-                          color: const Color(0xFFF5F7FA),
-                          borderRadius: BorderRadius.circular(8),
-                          clipBehavior: Clip.antiAlias,
-                          child: _scanResults.isEmpty
-                              ? const Center(child: Text('点击扫描设备', style: TextStyle(color: Colors.grey)))
-                              : ListView.separated(
-                                  itemCount: _scanResults.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (_, i) {
-                                    final r = _scanResults[i];
-                                    final adv = r.advertisementData.advName;
-                                    final name = adv.isNotEmpty
-                                        ? adv
-                                        : (r.device.platformName.isNotEmpty ? r.device.platformName : '未知');
-                                    final isSel = _selected?.device.remoteId == r.device.remoteId;
-                                    return ListTile(
-                                      dense: true,
-                                      selected: isSel,
-                                      selectedTileColor: const Color(0xFFE0ECFF),
-                                      title: Text('$name（${r.device.remoteId.str}）', style: const TextStyle(fontSize: 13)),
-                                      trailing: Text('${r.rssi} dBm', style: const TextStyle(fontSize: 12)),
-                                      onTap: () {
-                                        setState(() => _selected = r);
-                                        _appendLog('已选择设备：$name（${r.device.remoteId.str}）');
-                                      },
-                                    );
-                                  },
-                                ),
-                        ),
+                      DeviceSelectList<ScanResult>(
+                        height: 112,
+                        items: _scanResults,
+                        selectedItem: _selected,
+                        isSame: (a, b) => a.device.remoteId == b.device.remoteId,
+                        titleBuilder: _bleName,
+                        subtitleBuilder: (r) => r.device.remoteId.str,
+                        trailingBuilder: (r) => '${r.rssi} dBm',
+                        trailingColorBuilder: (r) => r.rssi >= -65
+                            ? StatusColors.ready
+                            : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
+                        emptyText: _scanning ? '正在搜索 "${BstProtocol.deviceName}"...' : '点击「扫描设备」搜索 BLE 设备',
+                        onSelect: (r) {
+                          setState(() => _selected = r);
+                          _appendLog('已选择设备：${_bleName(r)}（${r.device.remoteId.str}）');
+                        },
                       ),
                     ],
                   ),

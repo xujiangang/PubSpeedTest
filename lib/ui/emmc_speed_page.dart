@@ -47,6 +47,9 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
         if (!mounted) return;
         setState(() {
           _connected = state == EmmcConnState.ready;
+          if (state != EmmcConnState.disconnected) {
+            _scanning = false;
+          }
           switch (state) {
             case EmmcConnState.disconnected:
               _statusText = '未连接';
@@ -104,6 +107,19 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
       _logs.add('$ts  $msg');
       if (_logs.length > 300) _logs.removeRange(0, _logs.length - 200);
     });
+  }
+
+  String _bleName(ScanResult r) {
+    final adv = r.advertisementData.advName;
+    if (adv.isNotEmpty) return adv;
+    return r.device.platformName.isNotEmpty ? r.device.platformName : '未知设备';
+  }
+
+  String _sppTag(SppDeviceItem d) {
+    final t = d.deviceType == 1
+        ? 'Classic'
+        : (d.deviceType == 3 ? 'Dual' : (d.deviceType == 2 ? 'LE' : '未知'));
+    return d.bonded ? '$t · 已配对' : t;
   }
 
   @override
@@ -227,53 +243,40 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                     ],
                   ),
                   const SizedBox(height: 8),
-                  SizedBox(
-                    height: 96,
-                    width: double.infinity,
-                    child: Material(
-                      color: const Color(0xFFF5F7FA),
-                      borderRadius: BorderRadius.circular(8),
-                      clipBehavior: Clip.antiAlias,
-                      child: _useBle
-                          ? (_bleDevices.isEmpty
-                              ? const Center(child: Text('点击扫描 BLE 设备', style: TextStyle(color: Colors.grey)))
-                              : ListView.separated(
-                                  itemCount: _bleDevices.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (_, i) {
-                                    final r = _bleDevices[i];
-                                    final adv = r.advertisementData.advName;
-                                    final name = adv.isNotEmpty
-                                        ? adv
-                                        : (r.device.platformName.isNotEmpty ? r.device.platformName : '未知');
-                                    return ListTile(
-                                      dense: true,
-                                      selected: _selBle?.device.remoteId == r.device.remoteId,
-                                      selectedTileColor: const Color(0xFFE0ECFF),
-                                      title: Text('$name（${r.device.remoteId.str}）', style: const TextStyle(fontSize: 13)),
-                                      trailing: Text('${r.rssi} dBm', style: const TextStyle(fontSize: 12)),
-                                      onTap: () => setState(() => _selBle = r),
-                                    );
-                                  },
-                                ))
-                          : (_sppDevices.isEmpty
-                              ? const Center(child: Text('点击扫描 SPP 设备', style: TextStyle(color: Colors.grey)))
-                              : ListView.separated(
-                                  itemCount: _sppDevices.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (_, i) {
-                                    final d = _sppDevices[i];
-                                    return ListTile(
-                                      dense: true,
-                                      selected: _selSpp?.address == d.address,
-                                      selectedTileColor: const Color(0xFFE0ECFF),
-                                      title: Text(d.displayName, style: const TextStyle(fontSize: 13)),
-                                      onTap: () => setState(() => _selSpp = d),
-                                    );
-                                  },
-                                )),
-                    ),
-                  ),
+                  _useBle
+                      ? DeviceSelectList<ScanResult>(
+                          height: 104,
+                          items: _bleDevices,
+                          selectedItem: _selBle,
+                          isSame: (a, b) => a.device.remoteId == b.device.remoteId,
+                          titleBuilder: _bleName,
+                          subtitleBuilder: (r) => r.device.remoteId.str,
+                          trailingBuilder: (r) => '${r.rssi} dBm',
+                          trailingColorBuilder: (r) => r.rssi >= -65
+                              ? StatusColors.ready
+                              : (r.rssi >= -82 ? StatusColors.connecting : const Color(0xFF6B7280)),
+                          emptyText: _scanning ? '正在搜索 BLE 设备...' : '点击「扫描设备」搜索 BLE 设备',
+                          onSelect: (r) {
+                            setState(() => _selBle = r);
+                            _appendLog('已选择 BLE 设备：${_bleName(r)}');
+                          },
+                        )
+                      : DeviceSelectList<SppDeviceItem>(
+                          height: 104,
+                          items: _sppDevices,
+                          selectedItem: _selSpp,
+                          isSame: (a, b) => a.address == b.address,
+                          titleBuilder: (d) => d.name,
+                          subtitleBuilder: (d) => d.address,
+                          trailingBuilder: _sppTag,
+                          trailingColorBuilder: (d) =>
+                              d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
+                          emptyText: _scanning ? '正在搜索 SPP 设备...' : '点击「扫描设备」搜索 SPP 设备',
+                          onSelect: (d) {
+                            setState(() => _selSpp = d);
+                            _appendLog('已选择 SPP 设备：${d.displayName}');
+                          },
+                        ),
                 ],
               ],
             ),

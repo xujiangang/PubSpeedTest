@@ -25,6 +25,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
   String _statusText = '未连接';
   Color _statusColor = StatusColors.disconnected;
   bool _connectedUi = false;
+  bool _scanning = false;
   bool _testRunning = false;
 
   int _direction = BstProtocol.directionDownStream;
@@ -42,6 +43,9 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
         if (!mounted) return;
         setState(() {
           _connectedUi = state == SppConnState.connected;
+          if (state != SppConnState.disconnected) {
+            _scanning = false;
+          }
           switch (state) {
             case SppConnState.disconnected:
               _statusText = '未连接';
@@ -64,12 +68,13 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
       },
       onScanFinished: () {
         if (!mounted) return;
-        if (!_controller.isConnected) {
-          setState(() {
+        setState(() {
+          _scanning = false;
+          if (!_controller.isConnected) {
             _statusText = '扫描已停止';
             _statusColor = StatusColors.disconnected;
-          });
-        }
+          }
+        });
         _appendLog('经典蓝牙扫描结束，共 ${_devices.length} 台设备');
       },
       onStatsUpdated: (stats) {
@@ -106,6 +111,13 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
       _logs.add('$ts  $msg');
       if (_logs.length > 300) _logs.removeRange(0, _logs.length - 200);
     });
+  }
+
+  String _sppTag(SppDeviceItem d) {
+    final t = d.deviceType == 1
+        ? 'Classic'
+        : (d.deviceType == 3 ? 'Dual' : (d.deviceType == 2 ? 'LE' : '未知'));
+    return d.bonded ? '$t · 已配对' : t;
   }
 
   @override
@@ -157,23 +169,25 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                             child: SizedBox(
                               height: 42,
                               child: ElevatedButton(
-                                onPressed: _controller.isSupported
+                                onPressed: (_controller.isSupported && !_scanning)
                                     ? () async {
                                         setState(() {
                                           _selected = null;
+                                          _scanning = true;
                                           _statusText = '扫描中（Classic / Dual）...';
                                           _statusColor = StatusColors.connecting;
                                         });
                                         final ok = await _controller.startScan();
                                         if (!ok && mounted) {
                                           setState(() {
+                                            _scanning = false;
                                             _statusText = '扫描启动失败';
                                             _statusColor = StatusColors.disconnected;
                                           });
                                         }
                                       }
                                     : null,
-                                child: const Text('扫描设备'),
+                                child: Text(_scanning ? '扫描中...' : '扫描设备'),
                               ),
                             ),
                           ),
@@ -192,33 +206,21 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                         ],
                       ),
                       const SizedBox(height: 8),
-                      SizedBox(
-                        height: 100,
-                        width: double.infinity,
-                        child: Material(
-                          color: const Color(0xFFF5F7FA),
-                          borderRadius: BorderRadius.circular(8),
-                          clipBehavior: Clip.antiAlias,
-                          child: _devices.isEmpty
-                              ? const Center(child: Text('点击扫描 Classic / Dual 设备', style: TextStyle(color: Colors.grey)))
-                              : ListView.separated(
-                                  itemCount: _devices.length,
-                                  separatorBuilder: (_, __) => const Divider(height: 1),
-                                  itemBuilder: (_, i) {
-                                    final d = _devices[i];
-                                    return ListTile(
-                                      dense: true,
-                                      selected: _selected?.address == d.address,
-                                      selectedTileColor: const Color(0xFFE0ECFF),
-                                      title: Text(d.displayName, style: const TextStyle(fontSize: 13)),
-                                      onTap: () {
-                                        setState(() => _selected = d);
-                                        _appendLog('已选择设备：${d.displayName}');
-                                      },
-                                    );
-                                  },
-                                ),
-                        ),
+                      DeviceSelectList<SppDeviceItem>(
+                        height: 112,
+                        items: _devices,
+                        selectedItem: _selected,
+                        isSame: (a, b) => a.address == b.address,
+                        titleBuilder: (d) => d.name,
+                        subtitleBuilder: (d) => d.address,
+                        trailingBuilder: _sppTag,
+                        trailingColorBuilder: (d) =>
+                            d.bonded ? const Color(0xFF2563EB) : const Color(0xFF6B7280),
+                        emptyText: _scanning ? '正在搜索 Classic / Dual 设备...' : '点击「扫描设备」搜索经典蓝牙',
+                        onSelect: (d) {
+                          setState(() => _selected = d);
+                          _appendLog('已选择设备：${d.displayName}');
+                        },
                       ),
                     ],
                   ),

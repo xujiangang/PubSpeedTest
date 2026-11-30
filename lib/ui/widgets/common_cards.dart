@@ -71,6 +71,155 @@ class StatusHeader extends StatelessWidget {
   }
 }
 
+/// 统一的蓝牙设备单选列表：带勾选图标 + 整行浅蓝底/蓝框高亮 + 状态徽章
+class DeviceSelectList<T> extends StatelessWidget {
+  final List<T> items;
+  final T? selectedItem;
+  final bool Function(T a, T b) isSame;
+  final String Function(T item) titleBuilder;
+  final String Function(T item) subtitleBuilder;
+  final String? Function(T item)? trailingBuilder;
+  final Color Function(T item)? trailingColorBuilder;
+  final void Function(T item) onSelect;
+  final String emptyText;
+  final double height;
+
+  const DeviceSelectList({
+    super.key,
+    required this.items,
+    required this.selectedItem,
+    required this.isSame,
+    required this.titleBuilder,
+    required this.subtitleBuilder,
+    this.trailingBuilder,
+    this.trailingColorBuilder,
+    required this.onSelect,
+    required this.emptyText,
+    this.height = 112,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: height,
+      width: double.infinity,
+      decoration: BoxDecoration(
+        color: const Color(0xFFF5F7FA),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFE5E7EB)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: items.isEmpty
+          ? Center(
+              child: Text(
+                emptyText,
+                style: const TextStyle(color: Color(0xFF9CA3AF), fontSize: 12.5),
+              ),
+            )
+          : ListView.separated(
+              padding: const EdgeInsets.all(6),
+              itemCount: items.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 5),
+              itemBuilder: (_, i) {
+                final item = items[i];
+                final selected = selectedItem != null && isSame(item, selectedItem as T);
+                final trailing = trailingBuilder?.call(item);
+                final trailingColor =
+                    trailingColorBuilder?.call(item) ?? const Color(0xFF4B5563);
+
+                return Material(
+                  color: selected ? const Color(0xFFDBEAFE) : Colors.white,
+                  borderRadius: BorderRadius.circular(8),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: () => onSelect(item),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: selected
+                              ? const Color(0xFF2563EB)
+                              : const Color(0xFFE5E7EB),
+                          width: selected ? 1.5 : 1.0,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            selected
+                                ? Icons.check_circle
+                                : Icons.radio_button_unchecked,
+                            size: 20,
+                            color: selected
+                                ? const Color(0xFF2563EB)
+                                : const Color(0xFF9CA3AF),
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  titleBuilder(item),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    fontWeight:
+                                        selected ? FontWeight.bold : FontWeight.w500,
+                                    color: selected
+                                        ? const Color(0xFF1E3A8A)
+                                        : const Color(0xFF111827),
+                                  ),
+                                ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  subtitleBuilder(item),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontFamily: 'monospace',
+                                    fontSize: 11,
+                                    color: selected
+                                        ? const Color(0xFF1D4ED8)
+                                        : const Color(0xFF6B7280),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (trailing != null && trailing.isNotEmpty) ...[
+                            const SizedBox(width: 8),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 6, vertical: 2),
+                              decoration: BoxDecoration(
+                                color: trailingColor.withAlpha(30),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                trailing,
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: trailingColor,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
+    );
+  }
+}
+
 String formatStatsText({
   required dynamic stats,
   required int direction,
