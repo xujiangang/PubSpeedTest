@@ -54,6 +54,7 @@ class BleSpeedController {
 
   BstTestSession? _session;
   bool _downlinkLoopActive = false;
+  Future<void> _writeLock = Future.value();
 
   bool get isConnected => _device != null && connState >= BleConnState.connected;
 
@@ -76,18 +77,19 @@ class BleSpeedController {
     await disconnect(silent: false);
   }
 
-  Future<void> startScan() async {
-    await BleChannelCoordinator.acquire(_ownerId, _releaseSelf);
+  Future<bool> startScan() async {
     await stopScan();
+    await BleChannelCoordinator.acquire(_ownerId, _releaseSelf);
 
     final state = await FlutterBluePlus.adapterState.first;
     if (state != BluetoothAdapterState.on) {
       onLog('请先开启手机蓝牙');
       onScanningChanged(false);
-      return;
+      return false;
     }
 
     final found = <String, ScanResult>{};
+    final targetGuid = Guid(BstProtocol.serviceUuid);
     _scanSub = FlutterBluePlus.scanResults.listen((results) {
       if (BleChannelCoordinator.activeOwner != _ownerId) return;
       bool changed = false;
@@ -95,12 +97,11 @@ class BleSpeedController {
         final advName = r.advertisementData.advName;
         final devName = r.device.platformName;
         final name = advName.isNotEmpty ? advName : devName;
-        if (name == BstProtocol.deviceName) {
-          final id = r.device.remoteId.str;
-          if (!found.containsKey(id)) {
-            found[id] = r;
-            changed = true;
-          }
+        final matchName = name == BstProtocol.deviceName;
+        final matchSrv = r.advertisementData.serviceUuids.contains(targetGuid);
+        if (matchName || matchSrv) {
+          found[r.device.remoteId.str] = r;
+          changed = true;
         }
       }
       if (changed) {
@@ -115,11 +116,17 @@ class BleSpeedController {
     });
 
     onLog('开始扫描（${BstProtocol.deviceName}）...');
-    await FlutterBluePlus.startScan(
-      //withServices: [Guid(BstProtocol.serviceUuid)],
-      timeout: const Duration(seconds: 15),
-      androidScanMode: AndroidScanMode.lowLatency,
-    );
+    try {
+      await FlutterBluePlus.startScan(
+        timeout: const Duration(seconds: 15),
+        androidScanMode: AndroidScanMode.lowLatency,
+      );
+      return true;
+    } catch (e) {
+      onLog('BLE 扫描启动失败：$e');
+      await stopScan();
+      return false;
+    }
   }
 
   Future<void> stopScan() async {
@@ -139,9 +146,11 @@ class BleSpeedController {
     ConnectionPriority priority = ConnectionPriority.high,
     bool use2mPhy = false,
   }) async {
-    await BleChannelCoordinator.acquire(_ownerId, _releaseSelf);
+    if (connState == BleConnState.connecting) return;
+
     await disconnect(silent: true);
     await stopScan();
+    await BleChannelCoordinator.acquire(_ownerId, _releaseSelf);
 
     _device = device;
     requestedMtu = reqMtu.clamp(23, 517);
@@ -154,13 +163,18 @@ class BleSpeedController {
     onLog('连接 BLE 设备：$name（请求MTU=$requestedMtu, 优先级=${priorityName(priority)}, 2M PHY=$use2mPhy）');
 
     _mtuSub = device.mtu.listen((val) {
-      mtu = val;
-      onMtuNegotiated(val);
+      if (val != mtu) {
+        mtu = val;
+        onMtuNegotiated(val);
+      }
     });
 
+    bool hasConnected = false;
     _connSub = device.connectionState.listen((state) async {
       if (_device?.remoteId != device.remoteId) return;
-      if (state == BluetoothConnectionState.disconnected) {
+      if (state == BluetoothConnectionState.connected) {
+        hasConnected = true;
+      } else if (state == BluetoothConnectionState.disconnected && hasConnected) {
         onLog('GATT 已断开（${device.disconnectReason?.description ?? 'normal'}）');
         await _cleanupConnection(notifyUi: true);
       }
@@ -169,13 +183,17 @@ class BleSpeedController {
     try {
       await device.connect(autoConnect: false, mtu: null, timeout: const Duration(seconds: 15));
       if (_device?.remoteId != device.remoteId) return;
+      hasConnected = true;
       _setState(BleConnState.connected);
       onLog('GATT 已连接，请求 MTU $requestedMtu');
 
       if (Platform.isAndroid) {
         try {
-          mtu = await device.requestMtu(requestedMtu);
-          onMtuNegotiated(mtu);
+          final negotiated = await device.requestMtu(requestedMtu);
+          if (negotiated != mtu) {
+            mtu = negotiated;
+            onMtuNegotiated(mtu);
+          }
           onLog('MTU 协商成功：$mtu');
         } catch (e) {
           onLog('MTU 请求异常：$e，沿用 $mtu');
@@ -221,8 +239,10 @@ class BleSpeedController {
       if (Platform.isAndroid) {
         await updateConnectionPriority(priority);
       } else {
-        mtu = device.mtuNow;
-        onMtuNegotiated(mtu);
+        if (device.mtuNow != mtu) {
+          mtu = device.mtuNow;
+          onMtuNegotiated(mtu);
+        }
       }
 
       try {
@@ -312,23 +332,41 @@ class BleSpeedController {
     );
     _session = session;
 
-    await session.start(
-      (frame) async {
-        await _writeRxNoRsp(frame);
-      },
-      onTestStarted: () {
-        if (direction == BstProtocol.directionDownStream) {
-          _runDownlinkLoop(session);
-        }
-      },
-    );
-    return true;
+    try {
+      await session.start(
+        (frame) async {
+          await _writeRxNoRsp(frame);
+        },
+        onTestStarted: () {
+          if (direction == BstProtocol.directionDownStream) {
+            _runDownlinkLoop(session);
+          }
+        },
+      );
+      return true;
+    } catch (e) {
+      onLog('启动 BLE 测试失败：$e');
+      _downlinkLoopActive = false;
+      await session.stop(reason: '启动失败', sendDone: false);
+      _session = null;
+      return false;
+    }
   }
 
-  Future<void> _writeRxNoRsp(Uint8List frame) async {
-    final rx = _rxChar;
-    if (rx == null) throw StateError('RX characteristic is null');
-    await rx.write(frame, withoutResponse: true, allowLongWrite: false);
+  /// 串行化所有 rx.write，杜绝 TEST_DONE / DATA_ACK 与在途 DATA 帧冲突触发 GATT busy
+  Future<void> _writeRxNoRsp(Uint8List frame) {
+    if (_rxChar == null) {
+      return Future.error(StateError('RX characteristic is null'));
+    }
+    final next = _writeLock.then((_) async {
+      final rx = _rxChar;
+      if (rx == null) {
+        throw StateError('RX characteristic is null');
+      }
+      await rx.write(frame, withoutResponse: true, allowLongWrite: false);
+    });
+    _writeLock = next.catchError((_) {});
+    return next;
   }
 
   Future<void> _runDownlinkLoop(BstTestSession session) async {
@@ -387,6 +425,7 @@ class BleSpeedController {
     _device = null;
     _txChar = null;
     _rxChar = null;
+    _writeLock = Future.value();
     if (notifyUi) {
       _setState(BleConnState.disconnected);
     } else {

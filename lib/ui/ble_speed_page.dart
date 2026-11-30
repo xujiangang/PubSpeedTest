@@ -40,6 +40,8 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
   String _statsText = '等待测试...';
   final List<String> _logs = [];
 
+  bool get _connecting => _controller.connState == BleConnState.connecting;
+
   @override
   void initState() {
     super.initState();
@@ -215,16 +217,22 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                           child: SizedBox(
                             height: 42,
                             child: ElevatedButton(
-                              onPressed: _scanning
+                              onPressed: (_scanning || _connecting)
                                   ? null
-                                  : () {
+                                  : () async {
                                       setState(() {
                                         _scanResults = [];
                                         _selected = null;
                                         _statusText = '扫描中（${BstProtocol.deviceName}）...';
                                         _statusColor = StatusColors.connecting;
                                       });
-                                      _controller.startScan();
+                                      final ok = await _controller.startScan();
+                                      if (!ok && mounted) {
+                                        setState(() {
+                                          _statusText = '扫描启动失败';
+                                          _statusColor = StatusColors.disconnected;
+                                        });
+                                      }
                                     },
                               child: Text(_scanning ? '扫描中...' : '扫描设备'),
                             ),
@@ -235,7 +243,7 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                           child: SizedBox(
                             height: 42,
                             child: ElevatedButton(
-                              onPressed: _selected == null
+                              onPressed: (_selected == null || _connecting)
                                   ? null
                                   : () {
                                       final reqMtu = int.tryParse(_mtuCtrl.text);
@@ -250,7 +258,7 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                                         use2mPhy: _use2mPhy,
                                       );
                                     },
-                              child: const Text('连接'),
+                              child: Text(_connecting ? '连接中...' : '连接'),
                             ),
                           ),
                         ),
@@ -291,7 +299,7 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                       width: 60,
                       child: TextField(
                         controller: _mtuCtrl,
-                        enabled: !_connectedUi,
+                        enabled: !_connectedUi && !_connecting,
                         keyboardType: TextInputType.number,
                         textAlign: TextAlign.center,
                         decoration: const InputDecoration(isDense: true),

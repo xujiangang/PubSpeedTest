@@ -121,7 +121,8 @@ class SppSpeedController {
   }
 
   Future<void> connect(SppDeviceItem device) async {
-    if (!isSupported) return;
+    if (!isSupported || connState == SppConnState.connecting) return;
+    await stopScan();
     await SppNativeBridge.acquire(_ownerId, _releaseSelf);
     await SppNativeBridge.method.invokeMethod('connect', {'address': device.address});
   }
@@ -168,18 +169,26 @@ class SppSpeedController {
     );
     _session = session;
 
-    await session.start(
-      (frame) async {
-        await SppNativeBridge.method.invokeMethod('write', {'bytes': frame});
-        await SppNativeBridge.method.invokeMethod('flush');
-      },
-      onTestStarted: () {
-        if (direction == BstProtocol.directionDownStream) {
-          _runDownlinkLoop(session);
-        }
-      },
-    );
-    return true;
+    try {
+      await session.start(
+        (frame) async {
+          await SppNativeBridge.method.invokeMethod('write', {'bytes': frame});
+          await SppNativeBridge.method.invokeMethod('flush');
+        },
+        onTestStarted: () {
+          if (direction == BstProtocol.directionDownStream) {
+            _runDownlinkLoop(session);
+          }
+        },
+      );
+      return true;
+    } catch (e) {
+      onLog('启动 SPP 测试失败：$e');
+      _downlinkActive = false;
+      await session.stop(reason: '启动失败', sendDone: false);
+      _session = null;
+      return false;
+    }
   }
 
   Future<void> _runDownlinkLoop(BstTestSession session) async {

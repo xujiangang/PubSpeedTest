@@ -1,3 +1,4 @@
+import 'dart:io';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../controllers/emmc_speed_controller.dart';
@@ -37,6 +38,8 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
 
   List<SppDeviceItem> _sppDevices = [];
   SppDeviceItem? _selSpp;
+
+  bool get _connecting => _controller.connState == EmmcConnState.connecting;
 
   @override
   void initState() {
@@ -180,7 +183,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                       title: const Text('BLE (GATT)', style: TextStyle(fontSize: 13)),
                       value: true,
                       groupValue: _useBle,
-                      onChanged: (_connected || _running || _scanning)
+                      onChanged: (_connected || _running || _scanning || _connecting)
                           ? null
                           : (v) async {
                               setState(() => _useBle = v!);
@@ -193,10 +196,13 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                       dense: true,
                       contentPadding: EdgeInsets.zero,
                       visualDensity: VisualDensity.compact,
-                      title: const Text('SPP (RFCOMM)', style: TextStyle(fontSize: 13)),
+                      title: Text(
+                        Platform.isAndroid ? 'SPP (RFCOMM)' : 'SPP (iOS不支持)',
+                        style: const TextStyle(fontSize: 13),
+                      ),
                       value: false,
                       groupValue: _useBle,
-                      onChanged: (_connected || _running || _scanning)
+                      onChanged: (!Platform.isAndroid || _connected || _running || _scanning || _connecting)
                           ? null
                           : (v) async {
                               setState(() => _useBle = v!);
@@ -223,7 +229,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                       child: SizedBox(
                         height: 42,
                         child: ElevatedButton(
-                          onPressed: _scanning
+                          onPressed: (_scanning || _connecting)
                               ? null
                               : () async {
                                   setState(() {
@@ -252,7 +258,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                       child: SizedBox(
                         height: 42,
                         child: ElevatedButton(
-                          onPressed: (_useBle ? _selBle != null : _selSpp != null)
+                          onPressed: ((_useBle ? _selBle != null : _selSpp != null) && !_connecting)
                               ? () {
                                   if (_useBle && _selBle != null) {
                                     _controller.connectBle(_selBle!.device);
@@ -261,7 +267,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                                   }
                                 }
                               : null,
-                          child: const Text('连接'),
+                          child: Text(_connecting ? '连接中...' : '连接'),
                         ),
                       ),
                     ),
@@ -404,7 +410,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                       child: ElevatedButton(
                         onPressed: (!_connected || _running)
                             ? null
-                            : () {
+                            : () async {
                                 final blockSize = int.tryParse(_blockCtrl.text);
                                 final durSec = int.tryParse(_durCtrl.text);
                                 if (blockSize == null || blockSize < 8 || blockSize > 65535) {
@@ -415,7 +421,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> {
                                   _toast('时长必须为正整数秒');
                                   return;
                                 }
-                                _controller.startTest(
+                                await _controller.startTest(
                                   direction: _direction,
                                   blockSize: blockSize,
                                   durationMs: durSec * 1000,

@@ -29,12 +29,19 @@ class _HomePageState extends State<HomePage> {
   }
 
   Future<void> _requestPermissions() async {
-    if (Platform.isAndroid) {
-      await [
-        Permission.bluetoothScan,
-        Permission.bluetoothConnect,
-        Permission.locationWhenInUse,
-      ].request();
+    if (!Platform.isAndroid) return;
+    final statuses = await [
+      Permission.bluetoothScan,
+      Permission.bluetoothConnect,
+      Permission.locationWhenInUse,
+    ].request();
+
+    final scanOk = statuses[Permission.bluetoothScan]?.isGranted ?? true;
+    final connOk = statuses[Permission.bluetoothConnect]?.isGranted ?? true;
+    if ((!scanOk || !connOk) && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('蓝牙权限未授权，请到系统设置中开启“附近的设备”和定位权限')),
+      );
     }
   }
 
@@ -50,7 +57,10 @@ class _HomePageState extends State<HomePage> {
       ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _index,
-        onDestinationSelected: (i) => setState(() => _index = i),
+        onDestinationSelected: (i) {
+          FocusManager.instance.primaryFocus?.unfocus();
+          setState(() => _index = i);
+        },
         destinations: const [
           NavigationDestination(icon: Icon(Icons.bluetooth), label: 'BLE 测速'),
           NavigationDestination(icon: Icon(Icons.bluetooth_audio), label: 'SPP 测速'),

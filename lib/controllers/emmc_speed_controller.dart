@@ -40,7 +40,6 @@ class EmmcSpeedController {
   bool useBle = true;
   int connState = EmmcConnState.disconnected;
 
-  // BLE
   BluetoothDevice? _bleDev;
   BluetoothCharacteristic? _bleRx;
   BluetoothCharacteristic? _bleTx;
@@ -48,12 +47,11 @@ class EmmcSpeedController {
   StreamSubscription<bool>? _bleScanningSub;
   StreamSubscription<BluetoothConnectionState>? _bleConnSub;
   StreamSubscription<List<int>>? _bleNotifySub;
+  Future<void> _bleWriteLock = Future.value();
 
-  // SPP
   final Map<String, SppDeviceItem> _sppMap = {};
   StreamSubscription<dynamic>? _sppEventSub;
 
-  // eMMC 测试状态
   final FrameReassembler _reassembler = FrameReassembler();
   Timer? _tickTimer;
   int _startTimeMs = 0;
@@ -141,8 +139,8 @@ class EmmcSpeedController {
 
   Future<bool> startScan() async {
     if (useBle) {
-      await BleChannelCoordinator.acquire(_ownerId, _releaseBleSelf);
       await stopScan();
+      await BleChannelCoordinator.acquire(_ownerId, _releaseBleSelf);
 
       final adapterState = await FlutterBluePlus.adapterState.first;
       if (adapterState != BluetoothAdapterState.on) {
@@ -152,6 +150,7 @@ class EmmcSpeedController {
       }
 
       final found = <String, ScanResult>{};
+      final targetGuid = Guid(BstProtocol.serviceUuid);
       onBleDevicesUpdated([]);
       _bleScanSub = FlutterBluePlus.scanResults.listen((list) {
         if (BleChannelCoordinator.activeOwner != _ownerId) return;
@@ -159,7 +158,9 @@ class EmmcSpeedController {
         for (final r in list) {
           final adv = r.advertisementData.advName;
           final name = adv.isNotEmpty ? adv : r.device.platformName;
-          if (name == BstProtocol.deviceName && !found.containsKey(r.device.remoteId.str)) {
+          final matchName = name == BstProtocol.deviceName;
+          final matchSrv = r.advertisementData.serviceUuids.contains(targetGuid);
+          if (matchName || matchSrv) {
             found[r.device.remoteId.str] = r;
             chg = true;
           }
@@ -174,12 +175,17 @@ class EmmcSpeedController {
       });
 
       onLog('开始 eMMC BLE 扫描（${BstProtocol.deviceName}）...');
-      await FlutterBluePlus.startScan(
-        //withServices: [Guid(BstProtocol.serviceUuid)],
-        timeout: const Duration(seconds: 15),
-        androidScanMode: AndroidScanMode.lowLatency,
-      );
-      return true;
+      try {
+        await FlutterBluePlus.startScan(
+          timeout: const Duration(seconds: 15),
+          androidScanMode: AndroidScanMode.lowLatency,
+        );
+        return true;
+      } catch (e) {
+        onLog('eMMC BLE 扫描启动失败：$e');
+        await stopScan();
+        return false;
+      }
     } else {
       if (!Platform.isAndroid) {
         onLog('iOS 不支持经典蓝牙 SPP，请切换为 BLE (GATT) 遥控 eMMC');
@@ -213,17 +219,22 @@ class EmmcSpeedController {
   }
 
   Future<void> connectBle(BluetoothDevice device) async {
-    await BleChannelCoordinator.acquire(_ownerId, _releaseBleSelf);
+    if (connState == EmmcConnState.connecting) return;
+
     await disconnect(silent: true);
     await stopScan();
+    await BleChannelCoordinator.acquire(_ownerId, _releaseBleSelf);
 
     _bleDev = device;
     _setConnState(EmmcConnState.connecting);
     onLog('连接 eMMC BLE：${device.platformName.isNotEmpty ? device.platformName : device.remoteId.str}');
 
+    bool hasConnected = false;
     _bleConnSub = device.connectionState.listen((st) async {
       if (_bleDev?.remoteId != device.remoteId) return;
-      if (st == BluetoothConnectionState.disconnected) {
+      if (st == BluetoothConnectionState.connected) {
+        hasConnected = true;
+      } else if (st == BluetoothConnectionState.disconnected && hasConnected) {
         onLog('eMMC BLE 已断开');
         _stopLocalTimer('BLE 断开');
         await _cleanupBle(notifyUi: true);
@@ -233,6 +244,7 @@ class EmmcSpeedController {
     try {
       await device.connect(autoConnect: false, mtu: null, timeout: const Duration(seconds: 15));
       if (_bleDev?.remoteId != device.remoteId) return;
+      hasConnected = true;
 
       if (Platform.isAndroid) {
         try {
@@ -273,9 +285,10 @@ class EmmcSpeedController {
   }
 
   Future<void> connectSpp(SppDeviceItem device) async {
-    if (!Platform.isAndroid) return;
-    await SppNativeBridge.acquire(_ownerId, _releaseSppSelf);
+    if (!Platform.isAndroid || connState == EmmcConnState.connecting) return;
     await stopScan();
+    await SppNativeBridge.acquire(_ownerId, _releaseSppSelf);
+    _setConnState(EmmcConnState.connecting);
     await SppNativeBridge.method.invokeMethod('connect', {'address': device.address});
   }
 
@@ -308,20 +321,28 @@ class EmmcSpeedController {
     _bleDev = null;
     _bleTx = null;
     _bleRx = null;
+    _bleWriteLock = Future.value();
     if (notifyUi) {
       _setConnState(EmmcConnState.disconnected);
     }
   }
 
-  Future<void> _sendFrame(Uint8List frame) async {
+  Future<void> _sendFrame(Uint8List frame) {
     if (useBle) {
-      final rx = _bleRx;
-      if (rx == null) throw StateError('BLE RX 未就绪');
-      await rx.write(frame, withoutResponse: true, allowLongWrite: false);
+      if (_bleRx == null) return Future.error(StateError('BLE RX 未就绪'));
+      final next = _bleWriteLock.then((_) async {
+        final rx = _bleRx;
+        if (rx == null) throw StateError('BLE RX 未就绪');
+        await rx.write(frame, withoutResponse: true, allowLongWrite: false);
+      });
+      _bleWriteLock = next.catchError((_) {});
+      return next;
     } else if (Platform.isAndroid) {
-      await SppNativeBridge.method.invokeMethod('write', {'bytes': frame});
-      await SppNativeBridge.method.invokeMethod('flush');
+      return SppNativeBridge.method.invokeMethod('write', {'bytes': frame}).then(
+        (_) => SppNativeBridge.method.invokeMethod('flush'),
+      );
     }
+    return Future.value();
   }
 
   Future<bool> startTest({

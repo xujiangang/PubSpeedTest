@@ -33,6 +33,8 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
   String _statsText = '等待测试...';
   final List<String> _logs = [];
 
+  bool get _connecting => _controller.connState == SppConnState.connecting;
+
   @override
   void initState() {
     super.initState();
@@ -70,7 +72,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
         if (!mounted) return;
         setState(() {
           _scanning = false;
-          if (!_controller.isConnected) {
+          if (_controller.connState == SppConnState.disconnected) {
             _statusText = '扫描已停止';
             _statusColor = StatusColors.disconnected;
           }
@@ -196,7 +198,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                           child: SizedBox(
                             height: 42,
                             child: ElevatedButton(
-                              onPressed: (_controller.isSupported && !_scanning)
+                              onPressed: (_controller.isSupported && !_scanning && !_connecting)
                                   ? () async {
                                       setState(() {
                                         _selected = null;
@@ -223,10 +225,10 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                           child: SizedBox(
                             height: 42,
                             child: ElevatedButton(
-                              onPressed: (_controller.isSupported && _selected != null)
+                              onPressed: (_controller.isSupported && _selected != null && !_connecting)
                                   ? () => _controller.connect(_selected!)
                                   : null,
-                              child: const Text('连接'),
+                              child: Text(_connecting ? '连接中...' : '连接'),
                             ),
                           ),
                         ),

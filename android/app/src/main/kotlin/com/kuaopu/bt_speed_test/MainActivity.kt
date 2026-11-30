@@ -110,9 +110,7 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
 
     override fun onMethodCall(call: MethodCall, result: MethodChannel.Result) {
         when (call.method) {
-            "startScan" -> {
-                startScan(result)
-            }
+            "startScan" -> startScan(result)
             "stopScan" -> {
                 try {
                     if (adapter?.isDiscovering == true) adapter?.cancelDiscovery()
@@ -173,6 +171,12 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
     private fun startScan(result: MethodChannel.Result) {
         val a = adapter
         if (a == null) {
+            emitLog("设备不支持经典蓝牙")
+            result.success(false)
+            return
+        }
+        if (!a.isEnabled) {
+            emitLog("请先开启手机蓝牙")
             result.success(false)
             return
         }
@@ -184,6 +188,9 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
                 }
             }
             val ok = a.startDiscovery()
+            if (!ok) {
+                emitLog("startDiscovery 返回 false，请检查定位开关与蓝牙权限")
+            }
             result.success(ok)
         } catch (e: SecurityException) {
             emitLog("经典蓝牙扫描失败：${e.message}")
@@ -197,10 +204,13 @@ class MainActivity : FlutterActivity(), MethodChannel.MethodCallHandler {
         closing = false
         sendExecutor = Executors.newSingleThreadExecutor()
 
-        val a = adapter ?: run {
+        val a = adapter
+        if (a == null || !a.isEnabled) {
+            emitLog("蓝牙未开启，无法连接")
             emitState(0)
             return
         }
+
         val device = try {
             a.getRemoteDevice(address)
         } catch (e: Exception) {
