@@ -156,7 +156,7 @@ class DeviceSelectList<T> extends StatelessWidget {
           : ListView.separated(
               padding: const EdgeInsets.all(6),
               itemCount: items.length,
-              separatorBuilder: (_, __) => const SizedBox(height: 5),
+              separatorBuilder: (_, _) => const SizedBox(height: 5),
               itemBuilder: (_, i) {
                 final item = items[i];
                 final selected = selectedItem != null && isSame(item, selectedItem as T);

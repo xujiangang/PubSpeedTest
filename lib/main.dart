@@ -49,7 +49,7 @@ class BtSpeedTestApp extends StatelessWidget {
             onTap: _hideKeyboard,
             child: Stack(
               children: [
-                if (child != null) child,
+                ?child,
                 if (Platform.isIOS && bottomInset > 0)
                   Positioned(
                     left: 0,

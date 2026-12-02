@@ -495,7 +495,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: _bleDevices.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
+      separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
       itemBuilder: (_, i) {
         final r = _bleDevices[i];
         final selected = _selBle?.device.remoteId == r.device.remoteId;
@@ -557,7 +557,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: _sppDevices.length,
-      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
+      separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
       itemBuilder: (_, i) {
         final d = _sppDevices[i];
         final selected = _selSpp?.address == d.address;

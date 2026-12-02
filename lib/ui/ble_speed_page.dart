@@ -1,7 +1,6 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:math';
-import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../controllers/ble_speed_controller.dart';
@@ -416,7 +415,7 @@ class _BleSpeedPageState extends State<BleSpeedPage> with SingleTickerProviderSt
                       : ListView.separated(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           itemCount: _scanResults.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
+                          separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
                           itemBuilder: (_, i) {
                             final r = _scanResults[i];
                             final selected = _selected?.device.remoteId == r.device.remoteId;

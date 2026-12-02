@@ -1,6 +1,5 @@
 import 'dart:async';
 import 'dart:math';
-import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import '../controllers/spp_native_bridge.dart';
 import '../controllers/spp_speed_controller.dart';
@@ -401,7 +400,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                       : ListView.separated(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           itemCount: _devices.length,
-                          separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
+                          separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
                           itemBuilder: (_, i) {
                             final d = _devices[i];
                             final selected = _selected?.address == d.address;
