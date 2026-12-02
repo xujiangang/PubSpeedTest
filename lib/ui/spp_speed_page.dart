@@ -1,8 +1,11 @@
 import 'dart:async';
+import 'dart:math';
+import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import '../controllers/spp_native_bridge.dart';
 import '../controllers/spp_speed_controller.dart';
 import '../core/bst_protocol.dart';
+import '../core/bst_stats.dart';
 import 'widgets/common_cards.dart';
 
 class SppSpeedPage extends StatefulWidget {
@@ -43,6 +46,9 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
 
   int _direction = BstProtocol.directionDownStream;
   bool _ackEnable = false;
+
+  BstStats? _latestStats;
+  int _activeTestDirection = BstProtocol.directionDownStream;
   String _statsText = '等待测试...';
   final List<String> _logs = [];
 
@@ -84,9 +90,10 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
       onStatsUpdated: (stats) {
         if (!mounted) return;
         setState(() {
+          _latestStats = stats;
           _statsText = formatStatsText(
             stats: stats,
-            direction: _direction,
+            direction: _activeTestDirection,
             extra: '通道：SPP RFCOMM（UUID=${BstProtocol.sppUuid}, ack=$_ackEnable, 包=${_pktCtrl.text}B）',
           );
         });
@@ -97,9 +104,10 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
         setState(() {
           _testRunning = false;
           _testFinished = true;
+          _latestStats = stats;
           _statsText = formatStatsText(
             stats: stats,
-            direction: _direction,
+            direction: _activeTestDirection,
             extra: '通道：SPP RFCOMM（UUID=${BstProtocol.sppUuid}, ack=$_ackEnable, 包=${_pktCtrl.text}B）',
           );
         });
@@ -201,11 +209,8 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
 
   @override
   Widget build(BuildContext context) {
-    final metrics = _SppTelemetryMetrics.parse(_statsText);
     final displayTargetMs = (int.tryParse(_durCtrl.text) ?? 15) * 1000;
     final activeTargetMs = (_testRunning || _testFinished) ? _targetDurationMs : displayTargetMs;
-    final currentMs = metrics.elapsedMs ?? _elapsedMs;
-    final progress = activeTargetMs > 0 ? (currentMs / activeTargetMs).clamp(0.0, 1.0) : 0.0;
 
     return Scaffold(
       backgroundColor: _bgColor,
@@ -237,7 +242,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                 const SizedBox(height: 10),
                 _buildStatusPillRow(),
                 const SizedBox(height: 12),
-                _buildTelemetryCard(metrics, currentMs, activeTargetMs, progress),
+                _buildTelemetryCard(activeTargetMs),
                 const SizedBox(height: 12),
                 _buildPrimaryActionButton(),
                 const SizedBox(height: 12),
@@ -513,10 +518,30 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
     );
   }
 
-  Widget _buildTelemetryCard(_SppTelemetryMetrics m, int currentMs, int targetMs, double progress) {
-    final kBpsText = m.kBps != null ? '${m.kBps!.toStringAsFixed(2)} kB/s' : '0.00 kB/s';
-    final kbpsText = m.kbps != null ? '${m.kbps!.toStringAsFixed(2)} kbps' : '0.00 kbps';
-    final mbpsText = m.mbps != null ? '${m.mbps!.toStringAsFixed(3)} MB/s' : '0.000 MB/s';
+  Widget _buildTelemetryCard(int targetMs) {
+    final s = _latestStats;
+    final dirForStats = (_testRunning || _testFinished || s != null) ? _activeTestDirection : _direction;
+    final isUp = dirForStats == BstProtocol.directionUpStream;
+
+    final nowMs = s == null
+        ? 0
+        : (s.endTimeMs > 0 ? s.endTimeMs : DateTime.now().millisecondsSinceEpoch);
+    final primaryBytes = s == null ? 0 : (isUp ? s.rxBytes : s.txBytes);
+    final primaryPackets = s == null ? 0 : (isUp ? s.rxPackets : s.txPackets);
+    final statsElapsedMs = s?.elapsedMs(nowMs) ?? 0;
+
+    final kBps = s == null ? 0.0 : s.kbs(primaryBytes, nowMs);
+    final kbps = s == null ? 0.0 : s.mbps(primaryBytes, nowMs) * 1000.0;
+    final mBps = kBps / 1024.0;
+
+    final displayMs = _testRunning
+        ? max(_elapsedMs, statsElapsedMs)
+        : (_testFinished && s != null ? statsElapsedMs : 0);
+    final progress = targetMs > 0 ? (displayMs / targetMs).clamp(0.0, 1.0) : 0.0;
+
+    final kBpsText = '${kBps.toStringAsFixed(2)} kB/s';
+    final kbpsText = '${kbps.toStringAsFixed(2)} kbps';
+    final mBpsText = '${mBps.toStringAsFixed(3)} MB/s';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -541,7 +566,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                 ),
               ),
               Text(
-                _direction == BstProtocol.directionDownStream ? 'RX (Phone → Board)' : 'TX (Board → Phone)',
+                isUp ? 'TX (Board → Phone)' : 'RX (Phone → Board)',
                 style: const TextStyle(color: _muted, fontSize: 11.5),
               ),
             ],
@@ -569,7 +594,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
           ),
           const SizedBox(height: 2),
           Text(
-            mbpsText,
+            mBpsText,
             style: const TextStyle(
               color: _orange,
               fontSize: 17,
@@ -589,7 +614,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
           ),
           const SizedBox(height: 10),
           Text(
-            '${_formatComma(currentMs)} / ${_formatComma(targetMs)} MS',
+            '${_formatComma(displayMs)} / ${_formatComma(targetMs)} MS',
             style: const TextStyle(
               color: Color(0xFFE2E8F0),
               fontSize: 13.5,
@@ -598,17 +623,22 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
             ),
           ),
           const SizedBox(height: 8),
-          if (m.hasSummary)
+          if (s != null) ...[
             Text(
-              '耗时: ${m.elapsedMs ?? currentMs} ms  Bytes: ${m.bytes ?? '-'}  Pkts: ${m.packets ?? '-'}  平均: $kBpsText',
+              '耗时: $statsElapsedMs ms  Bytes: $primaryBytes  Pkts: $primaryPackets  平均: $kBpsText',
               style: const TextStyle(color: _green, fontSize: 12.5, height: 1.4),
-            )
-          else
+            ),
+            const SizedBox(height: 2),
             Text(
-              _statsText.replaceAll('\n', ' · '),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(color: _green, fontSize: 12.5, height: 1.4),
+              isUp
+                  ? '峰值: ${s.peakMbps.toStringAsFixed(3)} Mbps  丢帧: ${s.lostFrames} (${s.lossRatePercent().toStringAsFixed(2)}%)  最大卡顿: ${s.maxGapMs} ms'
+                  : '峰值: ${s.peakMbps.toStringAsFixed(3)} Mbps  重试: ${s.txRetries} 次  最大卡顿: ${s.maxGapMs} ms',
+              style: const TextStyle(color: _muted, fontSize: 11.5),
+            ),
+          ] else
+            const Text(
+              '等待开始测试...',
+              style: TextStyle(color: _muted, fontSize: 12.5, height: 1.4),
             ),
         ],
       ),
@@ -654,6 +684,9 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
                   return;
                 }
                 setState(() {
+                  _activeTestDirection = _direction;
+                  _latestStats = null;
+                  _statsText = '测试启动中...';
                   _testRunning = true;
                   _testFinished = false;
                 });
@@ -847,6 +880,7 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
       controller: controller,
       enabled: enabled,
       keyboardType: TextInputType.number,
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: TextStyle(color: enabled ? Colors.white : _muted, fontSize: 14, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText: hint,
@@ -901,59 +935,5 @@ class _SppSpeedPageState extends State<SppSpeedPage> with SingleTickerProviderSt
   String _formatComma(int n) {
     final s = n.toString();
     return s.replaceAllMapped(RegExp(r'(\d{1,3})(?=(\d{3})+(?!\d))'), (m) => '${m[1]},');
-  }
-}
-
-class _SppTelemetryMetrics {
-  final double? kBps;
-  final double? kbps;
-  final double? mbps;
-  final int? elapsedMs;
-  final int? bytes;
-  final int? packets;
-
-  const _SppTelemetryMetrics({
-    this.kBps,
-    this.kbps,
-    this.mbps,
-    this.elapsedMs,
-    this.bytes,
-    this.packets,
-  });
-
-  bool get hasSummary => elapsedMs != null || bytes != null || packets != null;
-
-  static _SppTelemetryMetrics parse(String text) {
-    final kBpsMatch = RegExp(r'([\d.]+)\s*[kK][iI]?[bB]/s').firstMatch(text);
-    final kbpsMatch = RegExp(r'([\d.]+)\s*[kK]bps').firstMatch(text);
-    final mbpsMatch = RegExp(r'([\d.]+)\s*M[iI]?B/s').firstMatch(text);
-    final msMatch = RegExp(r'(?:耗时|时间|elapsed|duration)\s*[:：]?\s*(\d+)\s*ms', caseSensitive: false).firstMatch(text) ??
-        RegExp(r'(\d+)\s*ms').firstMatch(text);
-    final secMatch = RegExp(r'(?:耗时|时间|elapsed)\s*[:：]?\s*([\d.]+)\s*s\b', caseSensitive: false).firstMatch(text);
-    final bytesMatch = RegExp(r'(?:Bytes|字节|数据量|total)\s*[:：]?\s*(\d+)', caseSensitive: false).firstMatch(text);
-    final pktsMatch = RegExp(r'(?:Pkts|Packets|包数|帧数|块数)\s*[:：]?\s*(\d+)', caseSensitive: false).firstMatch(text);
-
-    double? kBps = double.tryParse(kBpsMatch?.group(1) ?? '');
-    double? kbps = double.tryParse(kbpsMatch?.group(1) ?? '');
-    double? mbps = double.tryParse(mbpsMatch?.group(1) ?? '');
-
-    if (kBps == null && mbps != null) kBps = mbps * 1024;
-    if (kBps != null && kbps == null) kbps = kBps * 8.192;
-    if (kBps != null && mbps == null) mbps = kBps / 1024;
-
-    int? elapsedMs = int.tryParse(msMatch?.group(1) ?? '');
-    if (elapsedMs == null && secMatch != null) {
-      final sec = double.tryParse(secMatch.group(1) ?? '');
-      if (sec != null) elapsedMs = (sec * 1000).round();
-    }
-
-    return _SppTelemetryMetrics(
-      kBps: kBps,
-      kbps: kbps,
-      mbps: mbps,
-      elapsedMs: elapsedMs,
-      bytes: int.tryParse(bytesMatch?.group(1) ?? ''),
-      packets: int.tryParse(pktsMatch?.group(1) ?? ''),
-    );
   }
 }
