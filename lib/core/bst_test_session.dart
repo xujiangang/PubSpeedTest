@@ -81,21 +81,23 @@ class BstTestSession {
     _finished = false;
     _running = true;
 
+    // 设备端 packet_size 为纯数据长度（不含外层头 4B 与 seq 4B），最小为 4
+    final wireDataSize = max(4, _wirePacketSize - BstProtocol.frameHeaderSize - BstProtocol.dataSeqSize);
     final configPayload = BstProtocol.buildConfigPayload(
       id: id,
       transport: transport,
       direction: direction,
       pattern: BstProtocol.defaultPattern,
-      packetSize: _wirePacketSize,
+      packetSize: wireDataSize,
       ackEnable: ackEnable,
-      spCfg: Uint8List.fromList([0, 0]),
+      spCfg: BstProtocol.buildDurationSpCfg(durationMs),
     );
 
     final fragDesc = packetSize > maxFrameSize
         ? '逻辑包 $packetSize B（拆为 ${(_logicalDataSize + _maxFrameDataSize - 1) ~/ _maxFrameDataSize} 帧/包，单帧上限 $maxFrameSize）'
-        : '单帧 $packetSize B（未超上限 $maxFrameSize）';
+        : '单帧 $packetSize B（payload=$wireDataSize B）';
     final dirName = direction == BstProtocol.directionUpStream ? '上行(设备→手机)' : '下行(手机→设备)';
-    onLog('发送 CONFIG(transport=$transport, $dirName, wire=$_wirePacketSize, $fragDesc, ack=$ackEnable) + CONFIG_CFM，时长 ${durationMs ~/ 1000}s');
+    onLog('发送 CONFIG(transport=$transport, $dirName, payload=$wireDataSize, $fragDesc, ack=$ackEnable)，时长 ${durationMs ~/ 1000}s');
 
     await sendControl(BstProtocol.encodeFrame(BstProtocol.codeConfig, configPayload));
     if (!_running || _finished) return;
@@ -128,8 +130,17 @@ class BstTestSession {
           _finalizeTest('设备请求结束');
           break;
         case BstProtocol.codeConfigCfm:
-          onLog('收到异常 CONFIG_CFM');
+          final status = frame.payload.isNotEmpty ? frame.payload[0] : 0;
+          if (status == 0) {
+            onLog('收到设备 CONFIG_CFM(status=0)');
+          } else {
+            onLog('设备拒绝配置 CONFIG_CFM(status=$status)');
+            _finalizeTest('设备配置失败(status=$status)');
+          }
           break;
+        case BstProtocol.codeSetParamRsp:
+          onLog('收到设备 SET_PARAM_RSP（${frame.payload.length} B）');
+          break;  
         default:
           onLog('未知帧 code=0x${frame.code.toRadixString(16)} len=${frame.payload.length}');
       }

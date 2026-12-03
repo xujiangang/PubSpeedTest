@@ -49,7 +49,9 @@ class FrameReassembler {
       code == BstProtocol.codeData ||
       code == BstProtocol.codeDataAck ||
       code == BstProtocol.codeTestDone ||
-      code == BstProtocol.codeConfigCfm;
+      code == BstProtocol.codeConfigCfm ||
+      code == BstProtocol.codeSetParamReq ||
+      code == BstProtocol.codeSetParamRsp;
 
   void reset() {
     _buffer.clear();
@@ -63,14 +65,25 @@ class BstProtocol {
   static const int codeDataAck = 0x800B;
   static const int codeTestDone = 0x800C;
   static const int codeConfigCfm = 0x800D;
+  static const int codeSetParamReq = 0x800E;
+  static const int codeSetParamRsp = 0x800F;
+
+  static const int tagDurationMs = 0x30;
+  static const int tagTotalBytes = 0x31;
 
   static const int transportGatt = 0;
   static const int transportSpp = 1;
   static const int transportLeCoc = 2;
   static const int transportEmmc = 3;
 
-  static const int directionDownStream = 0; // 手机 -> 设备 / eMMC写
-  static const int directionUpStream = 1;   // 设备 -> 手机 / eMMC读
+  // BLE/SPP 协议方向（设备端 UP_STREAM=0 为手机->设备，DOWN_STREAM=1 为设备->手机）
+  static const int directionDownStream = 0; // 手机 -> 设备
+  static const int directionUpStream = 1;   // 设备 -> 手机
+
+  // eMMC 方向与设备端 bst_emmc.c / bst_module.c 保持严格一致：
+  // BST_PRT_UP_STREAM(0) = READ, BST_PRT_DOWN_STREAM(1) = WRITE
+  static const int emmcDirectionRead = 0;
+  static const int emmcDirectionWrite = 1;
 
   static const int patternRandom = 0;
   static const int patternF0 = 1;
@@ -89,7 +102,7 @@ class BstProtocol {
   static const String deviceName = 'BST_DEMO';
 
   static const int frameHeaderSize = 4;
-  static const int dataMaxSize = 1024;
+  static const int dataMaxSize = 2048; // 对齐设备端 BST_DATA_MAX_SIZE = 2048
   static const int bleDataMaxSize = 512;
   static const int sppDataMaxSize = 1021;
   static const int dataSeqSize = 4;
@@ -113,9 +126,12 @@ class BstProtocol {
     return frame;
   }
 
+  /// 按设备端 bst_protocol_get_config TLV 格式编码测试时长: [tag=0x30, len=4, ms_le32]
   static Uint8List buildDurationSpCfg(int durationMs) {
     final ms = durationMs.clamp(1000, 0xFFFFFFFF);
     return Uint8List.fromList([
+      tagDurationMs,
+      4,
       ms & 0xFF,
       (ms >> 8) & 0xFF,
       (ms >> 16) & 0xFF,

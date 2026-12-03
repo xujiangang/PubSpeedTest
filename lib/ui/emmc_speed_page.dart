@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:ui' show FontFeature;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_blue_plus/flutter_blue_plus.dart';
 import '../controllers/emmc_speed_controller.dart';
@@ -34,7 +35,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
   final _durCtrl = TextEditingController(text: '10');
 
   bool _useBle = true;
-  int _direction = BstProtocol.directionDownStream;
+  int _direction = BstProtocol.emmcDirectionWrite;
   int _pattern = BstProtocol.patternAA;
   bool _strict = false;
 
@@ -495,7 +496,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: _bleDevices.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
+      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
       itemBuilder: (_, i) {
         final r = _bleDevices[i];
         final selected = _selBle?.device.remoteId == r.device.remoteId;
@@ -557,7 +558,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
     return ListView.separated(
       padding: const EdgeInsets.symmetric(vertical: 4),
       itemCount: _sppDevices.length,
-      separatorBuilder: (_, _) => const Divider(height: 1, color: Color(0xFF1E2749)),
+      separatorBuilder: (_, __) => const Divider(height: 1, color: Color(0xFF1E2749)),
       itemBuilder: (_, i) {
         final d = _sppDevices[i];
         final selected = _selSpp?.address == d.address;
@@ -661,8 +662,16 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
   }
 
   Widget _buildTelemetryCard(int currentMs, int targetMs, double progress) {
-    final opLabel = _direction == BstProtocol.directionDownStream ? 'WRITE eMMC' : 'READ eMMC';
+    final opLabel = _direction == BstProtocol.emmcDirectionWrite ? 'WRITE eMMC' : 'READ eMMC';
     final elapsedSecText = '${(currentMs / 1000.0).toStringAsFixed(2)} s';
+    final mbpsMatch = RegExp(r'([\d.]+)\s*MB/s').firstMatch(_resultText);
+    final kBpsMatch = RegExp(r'([\d.]+)\s*kB/s').firstMatch(_resultText);
+    final headlineText = mbpsMatch != null
+        ? '${mbpsMatch.group(1)} MB/s'
+        : (_running || _finished ? elapsedSecText : opLabel);
+    final subRateText = kBpsMatch != null
+        ? '${kBpsMatch.group(1)} kB/s  ·  Block: ${_blockCtrl.text} B'
+        : 'Block: ${_blockCtrl.text} B  ·  ${_strict ? "Strict (fsync/verify)" : "Fast Throughput"}';
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -694,7 +703,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
           ),
           const SizedBox(height: 10),
           Text(
-            _running || _finished ? elapsedSecText : opLabel,
+            headlineText,
             style: const TextStyle(
               color: _cyan,
               fontSize: 34,
@@ -705,7 +714,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
           ),
           const SizedBox(height: 6),
           Text(
-            'Block: ${_blockCtrl.text} B  ·  ${_strict ? "Strict (fsync/verify)" : "Fast Throughput"}',
+            subRateText,
             style: const TextStyle(
               color: _green,
               fontSize: 16,
@@ -832,11 +841,11 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
             enabled: !_running,
             items: const [
               DropdownMenuItem(
-                value: BstProtocol.directionDownStream,
+                value: BstProtocol.emmcDirectionWrite,
                 child: Text('写 eMMC (Write)'),
               ),
               DropdownMenuItem(
-                value: BstProtocol.directionUpStream,
+                value: BstProtocol.emmcDirectionRead,
                 child: Text('读 eMMC (Read)'),
               ),
             ],
@@ -1018,6 +1027,7 @@ class _EmmcSpeedPageState extends State<EmmcSpeedPage> with SingleTickerProvider
       controller: controller,
       enabled: enabled,
       keyboardType: TextInputType.number,
+      onTapOutside: (_) => FocusManager.instance.primaryFocus?.unfocus(),
       style: TextStyle(color: enabled ? Colors.white : _muted, fontSize: 14, fontWeight: FontWeight.w600),
       decoration: InputDecoration(
         hintText: hint,

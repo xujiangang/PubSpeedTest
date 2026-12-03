@@ -56,7 +56,7 @@ class EmmcSpeedController {
   Timer? _tickTimer;
   int _startTimeMs = 0;
   int _durationMs = 10000;
-  int _direction = BstProtocol.directionDownStream;
+  int _direction = BstProtocol.emmcDirectionWrite;
   int _blockSize = 32768;
   bool _strict = false;
   bool _running = false;
@@ -377,7 +377,7 @@ class EmmcSpeedController {
       spCfg: spCfg,
     );
 
-    final dirName = direction == BstProtocol.directionDownStream ? '写 eMMC (Write)' : '读 eMMC (Read)';
+    final dirName = direction == BstProtocol.emmcDirectionWrite ? '写 eMMC (Write)' : '读 eMMC (Read)';
     onLog('下发 eMMC 测试：dir=$direction, block=$blockSize, dur=${durationMs ~/ 1000}s, pattern=$pattern, strict=$strict');
     onResultChanged('eMMC $dirName 测试进行中...\n块大小：$blockSize B | 时长：${durationMs ~/ 1000} s | 严格模式：$strict');
 
@@ -396,7 +396,7 @@ class EmmcSpeedController {
       final elapsed = (DateTime.now().millisecondsSinceEpoch - _startTimeMs) / 1000.0;
       onResultChanged(
         'eMMC $dirName 进行中...\n已耗时：${elapsed.toStringAsFixed(1)} / ${(_durationMs / 1000).toStringAsFixed(0)} s\n'
-        '块大小：$_blockSize B | 严格模式：$_strict\n（详细读写速率请看设备端串口日志）',
+        '块大小：$_blockSize B | 严格模式：$_strict',
       );
       if (elapsed * 1000 >= _durationMs + 3000) {
         _stopLocalTimer('等待结束超时');
@@ -411,18 +411,64 @@ class EmmcSpeedController {
     try {
       await _sendFrame(BstProtocol.encodeFrame(BstProtocol.codeTestDone));
     } catch (_) {}
-    _stopLocalTimer('手动停止');
   }
 
   void _handleRxBytes(Uint8List data) {
     for (final f in _reassembler.feed(data)) {
       if (f.code == BstProtocol.codeTestDone) {
-        onLog('收到设备 eMMC TEST_DONE');
-        _stopLocalTimer('设备完成');
+        onLog('收到设备 eMMC TEST_DONE (len=${f.payload.length})');
+        if (f.payload.length >= 16) {
+          final bd = ByteData.sublistView(f.payload);
+          final totalBytes = bd.getUint64(0, Endian.little);
+          final elapsedMs = bd.getUint32(8, Endian.little);
+          final verifyErr = bd.getUint32(12, Endian.little);
+          _stopLocalTimerWithBoardResult(
+            reason: '设备完成',
+            totalBytes: totalBytes,
+            elapsedMs: elapsedMs,
+            verifyErrors: verifyErr,
+          );
+        } else {
+          _stopLocalTimer('设备完成');
+        }
+      } else if (f.code == BstProtocol.codeConfigCfm) {
+        final st = f.payload.isNotEmpty ? f.payload[0] : 0;
+        if (st == 0) {
+          onLog('收到设备 eMMC CONFIG_CFM(status=0)');
+        } else {
+          onLog('设备拒绝 eMMC 配置(status=$st)');
+          _stopLocalTimer('配置失败($st)');
+        }
       } else if (f.code == BstProtocol.codeConfig) {
         onLog('收到设备 eMMC CONFIG 回包');
       }
     }
+  }
+
+  void _stopLocalTimerWithBoardResult({
+    required String reason,
+    required int totalBytes,
+    required int elapsedMs,
+    required int verifyErrors,
+  }) {
+    _tickTimer?.cancel();
+    _tickTimer = null;
+    if (!_running) return;
+    _running = false;
+
+    final sec = elapsedMs > 0 ? elapsedMs / 1000.0 : 0.001;
+    final kBps = totalBytes / 1024.0 / sec;
+    final mbps = kBps / 1024.0;
+    final dirName = _direction == BstProtocol.emmcDirectionWrite ? '写 eMMC' : '读 eMMC';
+
+    onLog('eMMC $dirName 结果：bytes=$totalBytes, elapsed=${elapsedMs}ms, '
+        '${mbps.toStringAsFixed(3)} MB/s (${kBps.toStringAsFixed(2)} kB/s), verify_err=$verifyErrors');
+    onResultChanged(
+      'eMMC 测试结束（$reason）\n'
+      '耗时：${sec.toStringAsFixed(2)} s | 方向：$dirName | 块大小：$_blockSize B | 校验错：$verifyErrors\n'
+      '数据：$totalBytes B | 速率：${mbps.toStringAsFixed(3)} MB/s (${kBps.toStringAsFixed(2)} kB/s)',
+    );
+    onRunningChanged(false);
   }
 
   void _stopLocalTimer(String reason) {
@@ -431,10 +477,9 @@ class EmmcSpeedController {
     if (!_running) return;
     _running = false;
     final elapsed = (DateTime.now().millisecondsSinceEpoch - _startTimeMs) / 1000.0;
-    final dirName = _direction == BstProtocol.directionDownStream ? '写 eMMC' : '读 eMMC';
+    final dirName = _direction == BstProtocol.emmcDirectionWrite ? '写 eMMC' : '读 eMMC';
     onResultChanged(
-      'eMMC 测试结束（$reason）\n耗时：${elapsed.toStringAsFixed(2)} s | 方向：$dirName | 块大小：$_blockSize B\n'
-      '详细速率见设备端串口 eMMC 日志与 traffic_show',
+      'eMMC 测试结束（$reason）\n耗时：${elapsed.toStringAsFixed(2)} s | 方向：$dirName | 块大小：$_blockSize B',
     );
     onRunningChanged(false);
   }
