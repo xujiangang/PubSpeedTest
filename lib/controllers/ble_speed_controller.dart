@@ -417,6 +417,9 @@ class BleSpeedController {
   }
 
   Future<void> _cleanupConnection({required bool notifyUi}) async {
+    _downlinkLoopActive = false;
+    await _session?.stop(reason: '连接断开', sendDone: false);
+    _session = null;    
     await _notifySub?.cancel();
     await _mtuSub?.cancel();
     await _connSub?.cancel();

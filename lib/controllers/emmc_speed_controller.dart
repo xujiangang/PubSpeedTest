@@ -398,7 +398,7 @@ class EmmcSpeedController {
         'eMMC $dirName 进行中...\n已耗时：${elapsed.toStringAsFixed(1)} / ${(_durationMs / 1000).toStringAsFixed(0)} s\n'
         '块大小：$_blockSize B | 严格模式：$_strict',
       );
-      if (elapsed * 1000 >= _durationMs + 3000) {
+      if (elapsed * 1000 >= _durationMs + 15000) {
         _stopLocalTimer('等待结束超时');
       }
     });
@@ -410,7 +410,12 @@ class EmmcSpeedController {
     onLog('手动发送 TEST_DONE 停止 eMMC 测试');
     try {
       await _sendFrame(BstProtocol.encodeFrame(BstProtocol.codeTestDone));
-    } catch (_) {}
+      Future.delayed(const Duration(milliseconds: 1500), () {
+        if (_running) _stopLocalTimer('手动停止(超时兜底)');
+      });
+    } catch (_) {
+      _stopLocalTimer('手动停止');
+    }
   }
 
   void _handleRxBytes(Uint8List data) {
